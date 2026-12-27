@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>回路設計アプリ</title>
+<meta name="claude:search" content="穴あき基板の表と裏を左右に並べ、登録した部品をドラッグして穴に合わせるレイアウトエディタ。穴をタップして部品の足と本体を登録し、裏の配線を3種類の線で引き、部品と配線をブロックにまとめられる。回路ごとに自動で保存、ファイルに書き出しと読み込みができる。直線補正付きの手書きの下書きもある。青い作業マットの上に基板が2枚並ぶ、ユニバーサル基板設計ツール。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="app.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="回路設計">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#17212b" media="(prefers-color-scheme:dark)">
+</head>
+<body>
+<header class="bar">
+  <button id="cname" class="name" title="回路の切り替えと名前"></button>
+  <div class="seg" id="tabs">
+    <button data-v="board" aria-pressed="true">基板</button><button data-v="pen" aria-pressed="false">手書き</button>
+  </div>
+  <span class="gap"></span>
+  <button id="newver" class="go" hidden>新しい版にする</button>
+  <span id="saved" aria-live="polite"></span>
+  <button id="undo">戻す</button>
+  <button id="redo">やり直す</button>
+  <button id="file">ファイル</button>
+</header>
+
+<section id="board">
+  <div class="bar flat">
+    <button id="place" class="go">部品を置く</button>
+    <div class="seg" id="tool">
+      <button data-v="move" aria-pressed="true">動かす</button><button data-v="multi" aria-pressed="false">複数選ぶ</button><button data-v="wire" aria-pressed="false">配線</button><button data-v="pick" aria-pressed="false">調べる</button>
+    </div>
+    <div class="seg" id="view">
+      <button data-v="both" aria-pressed="true">表と裏</button><button data-v="front" aria-pressed="false">表だけ</button><button data-v="back" aria-pressed="false">裏だけ</button>
+    </div>
+    <button id="fit">全体を表示</button>
+    <span class="gap"></span>
+    <button id="bset">基板の設定</button>
+  </div>
+  <div class="panes" id="panes">
+    <div class="pane" data-side="front"><b>表（部品面）</b><svg role="img" aria-label="基板を表から見た図"><g class="w"><g class="base"></g><g class="parts"></g><g class="mark"></g></g></svg></div>
+    <div class="pane" data-side="back"><b id="backname"></b><svg role="img" aria-label="裏の配線面の図"><g class="w"><g class="base"></g><g class="parts"></g><g class="mark"></g></g></svg></div>
+    <div class="seg" id="face">
+      <button data-v="same" aria-pressed="true">表と同じ向き</button><button data-v="real" aria-pressed="false">裏返した向き</button>
+    </div>
+    <div id="tip" hidden></div>
+  </div>
+  <div class="bar" id="foot">
+    <button id="lap" class="go" hidden></button>
+    <span id="msg" aria-live="polite"></span>
+    <span id="wbar" hidden>
+      <span class="seg" id="wkind"><button data-v="bare" aria-pressed="true">裸の線・はんだ</button><button data-v="ins" aria-pressed="false">被覆線</button><button data-v="jump" aria-pressed="false">表のジャンパ線</button></span>
+      <span id="wcol" role="group" aria-label="線の色" hidden></span>
+      <span id="whint">穴から穴へドラッグ。裸の線は1回曲がれます</span>
+    </span>
+    <span id="one" hidden>
+      <label id="lblk" hidden>ブロック <input id="blk" maxlength="40" autocomplete="off"></label>
+      <label id="lref">記号 <input id="ref" maxlength="8" autocomplete="off" autocapitalize="characters"></label>
+      <button id="rot">90度回転</button>
+      <span id="spans"><button id="shorter" aria-label="足の間隔を狭める">－</button><span id="spanv"></span><button id="longer" aria-label="足の間隔を広げる">＋</button></span>
+      <button id="mk" class="go">ブロックにする</button>
+      <button id="un">ブロックを解除</button>
+      <button id="keep">部品箱に保存</button>
+      <button id="dup">複製</button>
+      <button id="del">削除</button>
+    </span>
+  </div>
+</section>
+
+<section id="pen" hidden>
+  <div class="bar flat">
+    <div class="seg" id="ptool">
+      <button data-v="pen" aria-pressed="true">ペン</button><button data-v="erase" aria-pressed="false">消しゴム</button>
+    </div>
+    <div class="seg" id="width">
+      <button data-v="1.6" aria-pressed="false">細い</button><button data-v="2.6" aria-pressed="true">ふつう</button><button data-v="4.6" aria-pressed="false">太い</button>
+    </div>
+    <div class="seg" id="fix" role="group" aria-label="直線補正">
+      <button data-v="hold" aria-pressed="true">止めると直線</button><button data-v="auto" aria-pressed="false">自動で直線</button><button data-v="off" aria-pressed="false">補正なし</button>
+    </div>
+    <button id="finger" aria-pressed="true">指でも描く：オン</button>
+    <span class="gap"></span>
+    <button id="clear">全部消す</button>
+  </div>
+  <div id="paper"><canvas id="cv" aria-label="手書きの用紙"></canvas></div>
+</section>
+
+<dialog id="dParts" aria-labelledby="hParts">
+  <div class="dh"><h2 id="hParts">部品を置く</h2><button id="newType" class="go">新しく登録</button><button data-close>閉じる</button></div>
+  <div class="db"><h3>ブロック</h3><div id="bcards" class="cards"></div><h3>部品</h3><div id="cards" class="cards"></div></div>
+</dialog>
+
+<dialog id="dType" aria-labelledby="hType">
+  <div class="dh"><h2 id="hType">部品の登録</h2><button id="tSave" class="go">保存する</button><button data-close>やめる</button></div>
+  <div class="db two">
+    <div>
+      <div id="egrid"><svg role="img" aria-label="足の穴を選ぶ方眼"></svg></div>
+      <p id="ehint"></p>
+      <p id="enote"></p>
+      <p id="eerr" class="err" role="alert"></p>
+    </div>
+    <div class="form">
+      <label class="wide">名前<input id="tName" maxlength="60" autocomplete="off"></label>
+      <label class="wide">型番<input id="tModel" maxlength="60" autocomplete="off"></label>
+      <label>記号<input id="tPre" maxlength="4" autocomplete="off" autocapitalize="characters"></label>
+      <label>色<select id="tColor"></select></label>
+      <label class="wide">足の並べ方<select id="tTpl"><option value="free">穴を1つずつタップ</option><option value="dip">2列（DIP、IC）</option><option value="sip">1列（端子台、ピンヘッダなど）</option><option value="axial">2本足（置いてから間隔を変えられる）</option></select></label>
+      <label id="lN">足の数<input id="tN" type="number" inputmode="numeric" min="1" max="40"></label>
+      <label id="lGap"><span id="gapName">間隔（穴）</span><input id="tGap" type="number" inputmode="numeric" min="1" max="20"></label>
+      <label>本体の形<select id="tShape"><option value="rect">四角</option><option value="round">丸</option></select></label>
+      <label>目印<select id="tMark"></select></label>
+      <label>本体の横（mm）<input id="tW" type="number" inputmode="decimal" step="0.1" min="0.5" max="150"></label>
+      <label>本体の縦（mm）<input id="tH" type="number" inputmode="decimal" step="0.1" min="0.5" max="150"></label>
+      <label>右へのずれ（mm）<input id="tDx" type="number" step="0.1" min="-60" max="60"></label>
+      <label>下へのずれ（mm）<input id="tDy" type="number" step="0.1" min="-60" max="60"></label>
+      <label class="wide">メモ<input id="tNote" maxlength="300" autocomplete="off"></label>
+      <div class="wide"><h3>足の名前</h3><label class="ck"><input id="tShow" type="checkbox">絵に番号でなく名前を出す（2文字まで）</label><div id="tPins"></div></div>
+      <div class="wide acts"><button id="tCopy">別の部品として複製</button><button id="tDel">部品箱から削除</button></div>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="dCir" class="slim" aria-labelledby="hCir">
+  <div class="dh"><h2 id="hCir">回路</h2><button data-close>閉じる</button></div>
+  <div class="db">
+    <label class="line">いまの回路の名前<input id="cInput" maxlength="60" autocomplete="off"></label>
+    <div class="acts"><button id="cNew" class="go">新しい回路</button><button id="cDup">この回路を複製</button><button id="cDel">この回路を削除</button></div>
+    <div id="cList"></div>
+  </div>
+</dialog>
+
+<dialog id="dBoard" class="slim" aria-labelledby="hBoard">
+  <div class="dh"><h2 id="hBoard">基板の設定</h2><button data-close>閉じる</button></div>
+  <div class="db form">
+    <label class="wide">基板<select id="bKind"><option value="akizuki-b">秋月 Bタイプ 95×72 mm（AE-B2 TH）</option><option value="free">穴の数を自分で決める</option></select></label>
+    <label>穴の数 横<input id="bCols" type="number" inputmode="numeric" min="5" max="60"></label>
+    <label>穴の数 縦<input id="bRows" type="number" inputmode="numeric" min="5" max="40"></label>
+    <label class="wide ck"><input id="bBoth" type="checkbox">両面スルーホール（表にもランドがあり、裏とつながっている）</label>
+    <label class="wide ck"><input id="bCut" type="checkbox">四隅は取り付け穴で、部品の穴がない</label>
+    <p class="wide" id="bNote"></p>
+  </div>
+</dialog>
+
+<dialog id="dFile" class="slim" aria-labelledby="hFile">
+  <div class="dh"><h2 id="hFile">ファイル</h2><button data-close>閉じる</button></div>
+  <div class="db">
+    <p>回路と部品は、この端末のブラウザの中に自動で保存されます。ブラウザのデータを消すと一緒に消えるので、区切りの良いところで書き出してください。</p>
+    <div class="acts"><button id="fOne" class="go">この回路を書き出す</button><button id="fAll">全部を書き出す</button><button id="fCopy">文字としてコピー</button></div>
+    <label class="pick">書き出したファイルを読み込む<input id="fIn" type="file" accept=".json,application/json"></label>
+    <p id="fMsg" role="status"></p>
+    <p id="ver"></p>
+  </div>
+</dialog>
+
+<dialog id="dAsk" class="slim"><div class="db"><p id="askT"></p><div class="acts"><button id="askY" class="go"></button><button data-close>やめる</button></div></div></dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

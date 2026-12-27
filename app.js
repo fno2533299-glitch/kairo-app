@@ -1,0 +1,404 @@
+import {PRESETS,BLOCKS,U,PITCH,COLORS,MARKS,esc,dip,row,dims,feet,box,draw as partSVG,thumb,cleanType} from './parts.js';
+import {KINDS,WCOL,cells,route,length,dist,drawWire,nets,overlaps} from './wires.js';
+import * as store from './store.js';
+import {createInk} from './ink.js';
+const VERSION='3.0.0';                                              /* 更新したら sw.js の V も同じにする */
+const $=i=>document.getElementById(i),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+
+/* ---------- データ ---------- */
+/* S = 戻す対象：{board, parts, wires, groups:{ブロックの番号: 名前}}。部品と線の g が同じ物は1つのブロック */
+let lib={},blocks={},docs={},doc=null,S=null,meta={cur:null,seen:[]};
+let tab='board',tool='move',view='both',flip=false,sel=new Set(),pick=null,zoomed=false,wk='bare',wc='赤',draft=null,marquee=null,laps=[],lapAt=-1;
+const V={s:20,cx:12.5,cy:7.5},past=[],future=[],snap=()=>JSON.stringify(S);
+const T=p=>lib[p.t],fpins=p=>feet(T(p),p),pbox=p=>box(T(p),p),pdims=p=>dims(T(p),p);
+const sp=()=>S.parts.filter(p=>sel.has(p.k)),sw=()=>S.wires.filter(w=>sel.has(w.k)),only=()=>sel.size===1&&sp()[0]||null;
+const whole=k=>{const i=[...S.parts,...S.wires].find(i=>i.k===k);return i?.g?[...S.parts,...S.wires].filter(q=>q.g===i.g).map(q=>q.k):[k]};
+
+/* ---------- 自動保存 ---------- */
+let dirty={},timer=0;
+function note(t,bad){$('saved').textContent=t;$('saved').classList.toggle('bad',!!bad)}
+function touch(...keys){for(const k of keys)dirty[k]=1;note('保存中');clearTimeout(timer);timer=setTimeout(flush,0)}
+async function flush(){
+  clearTimeout(timer);const keys=Object.keys(dirty);if(!keys.length)return;dirty={};
+  const put={};for(const k of keys)put[k]=k==='lib'?lib:k==='blocks'?blocks:k==='meta'?meta:docs[k.slice(2)]??null;
+  try{await store.write(structuredClone(put));if(!Object.keys(dirty).length)note('保存済み')}
+  catch{note('保存できません。書き出してください',true)}
+}
+function docChanged(){Object.assign(doc,S);doc.ink=pen.data;doc.time=Date.now();touch('c:'+doc.id)}
+addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
+
+function commit(before){S.groups=store.cleanGroups(S.groups,[...S.parts,...S.wires]);if(before===snap())return;past.push(before);if(past.length>200)past.shift();future.length=0;docChanged()}
+function edit(f){const b=snap();f();commit(b);draw()}
+
+/* ---------- 基板と置き場所 ---------- */
+const B=()=>S.board,hole=(x,y)=>store.hasHole(B(),x,y);
+const good=p=>fpins(p).every(f=>hole(f.x,f.y)),goodW=w=>cells(w).every(c=>hole(c[0],c[1]));
+const gapTo=(a,b)=>Math.hypot(Math.max(a[0]-b[2],b[0]-a[2],0),Math.max(a[1]-b[3],b[1]-a[3],0));
+const shiftP=(p,x,y)=>({...p,x:p.x+x,y:p.y+y}),shiftW=(w,x,y)=>({...w,pts:w.pts.map(q=>[q[0]+x,q[1]+y])});
+/* まとまり（部品と線）を、(dx,dy) に一番近い置ける所へ。free なら他の部品と重ならない所を先に探す */
+function seat(ps,ws,dx,dy,free){
+  const all=[...ps.flatMap(fpins).map(f=>[f.x,f.y]),...ws.flatMap(cells)],X=all.map(a=>a[0]),Y=all.map(a=>a[1]),mine=new Set(ps.map(p=>p.k)),bx=ps.map(pbox);
+  const others=free?S.parts.filter(q=>!mine.has(q.k)).map(pbox):[];
+  for(const strict of free?[1,0]:[0]){let best=null,bd=1e9;
+    for(let y=-Math.min(...Y);y<=B().rows-1-Math.max(...Y);y++)for(let x=-Math.min(...X);x<=B().cols-1-Math.max(...X);x++){const d=Math.hypot(x-dx,y-dy);if(d>=bd||!all.every(a=>hole(a[0]+x,a[1]+y)))continue;
+      if(strict&&bx.some(a=>others.some(b=>gapTo([a[0]+x,a[1]+y,a[2]+x,a[3]+y],b)<.5)))continue;bd=d;best=[x,y]}
+    if(best){for(const p of ps){p.x+=best[0];p.y+=best[1]}for(const w of ws)w.pts=w.pts.map(q=>[q[0]+best[0],q[1]+best[1]]);return true}}
+  return false}
+function settle(){S.parts=S.parts.filter(p=>T(p)&&(good(p)||seat([p],[],0,0)));S.wires=S.wires.filter(goodW);S.groups=store.cleanGroups(S.groups,[...S.parts,...S.wires])}
+
+/* ---------- 描画 ---------- */
+const panes=[...document.querySelectorAll('.pane')].map(el=>({el,back:el.dataset.side==='back',w:el.querySelector('.w'),base:el.querySelector('.base'),parts:el.querySelector('.parts'),mark:el.querySelector('.mark')}));
+const at=v=>(v+.5)*U,dark=()=>B().kind==='akizuki-b',dir=P=>P.back&&flip?-1:1;
+let baseKey='';
+function drawBase(){
+  const b=B(),k=JSON.stringify(b)+flip;if(k===baseKey)return;baseKey=k;const dk=dark();
+  let d='';for(let y=0;y<b.rows;y++)for(let x=0;x<b.cols;x++)if(hole(x,y))d+=`M${at(x)} ${at(y)}h.01`;
+  const W=b.cols*U,H=b.rows*U;
+  for(const P of panes){
+    const L=(x,y,t)=>`<text transform="translate(${x},${y})${P.back&&flip?' scale(-1,1)':''}" font-size="6.4" fill="#fff">${t}</text>`;
+    let lab='';for(let x=0;x<b.cols;x++)if(x===0||(x+1)%5===0)lab+=L(at(x),-3,x+1);
+    for(let y=0;y<b.rows;y++)if(y===0||(y+1)%5===0)lab+=L(-6.5,at(y)+2.2,y+1);
+    const land=P.back||b.both,c=dk?['#1b1e21','#868f97','#101214']:['var(--board)','#b8622b','#4a2f14'];
+    P.base.innerHTML=`<rect x="${dk?-2:0}" y="${dk?-2:0}" width="${W+(dk?4:0)}" height="${H+(dk?4:0)}" rx="3" fill="${c[0]}" stroke="${dk?'#000':'var(--edge)'}"/>`+
+      (land?`<path d="${d}" stroke="${c[1]}" stroke-width="7" stroke-linecap="${dk?'square':'round'}"/>`:'')+
+      `<path d="${d}" stroke="${land?c[2]:'#5f431f'}" stroke-width="3.4" stroke-linecap="round"/>`+
+      (b.cut?[[0,0],[b.cols-1,0],[0,b.rows-1],[b.cols-1,b.rows-1]].map(([x,y])=>`<circle cx="${at(x)}" cy="${at(y)}" r="6.3" fill="var(--mat)" stroke="#8a939a" stroke-width=".8"/>`).join(''):'')+lab;
+  }
+}
+function place(){for(const P of panes){const w=P.el.clientWidth,h=P.el.clientHeight;if(!w)continue;
+  P.w.setAttribute('transform',`translate(${w/2},${h/2}) scale(${dir(P)*V.s/U},${V.s/U}) translate(${-V.cx*U},${-V.cy*U})`)}}
+function fit(){const P=panes.find(p=>p.el.clientWidth);if(!P)return;
+  V.s=clamp(Math.min(P.el.clientWidth/(B().cols+2.4),(P.el.clientHeight-64)/(B().rows+2)),4,90);V.cx=B().cols/2-.3;V.cy=B().rows/2-30/V.s;zoomed=false;place()}
+const footAt=(x,y)=>{for(const p of [...S.parts].reverse())for(const f of fpins(p))if(f.x===x&&f.y===y)return f};
+const fname=f=>f.name?`${f.no}番 ${f.name}`:`${f.no}番`;
+const netHoles=()=>pick?nets(S.wires)(pick.x,pick.y):[];
+function draw(){
+  for(const k of sel)if(!S.parts.some(p=>p.k===k)&&!S.wires.some(w=>w.k===k))sel.delete(k);
+  drawBase();laps=overlaps(S.parts,T);
+  const ring=(x,y,r,w,o='')=>`<circle cx="${at(x)}" cy="${at(y)}" r="${r}" fill="none" stroke="var(--hot)" stroke-width="${w}" ${o}/>`,net=tool==='pick'?netHoles():[];
+  for(const P of panes){
+    const W=f=>S.wires.filter(f).map(w=>drawWire(w,{on:sel.has(w.k),ghost:P.back&&w.kind==='jump'})).join(''),D=draft&&(draft.kind==='jump')!==P.back?drawWire(draft,{on:true}):'';
+    const bodies=S.parts.map(p=>partSVG(T(p),p,{back:P.back,flip,on:sel.has(p.k),dark:dark()})).join('');
+    P.parts.innerHTML=P.back?W(w=>w.kind!=='jump')+D+W(w=>w.kind==='jump')+bodies:bodies+W(w=>w.kind==='jump')+D;
+    P.mark.innerHTML=laps.map(l=>`<rect x="${at(l.r[0])}" y="${at(l.r[1])}" width="${(l.r[2]-l.r[0])*U}" height="${(l.r[3]-l.r[1])*U}" fill="#ff2d16" fill-opacity=".6" stroke="#fff" stroke-width=".8"/>`).join('')+
+      net.map(q=>ring(q[0],q[1],5.6,1.8)).join('')+(pick&&tool==='pick'?ring(pick.x,pick.y,7,2.6):'')+(draft?ring(...draft.pts[0],6.4,2)+ring(...draft.pts.at(-1),6.4,2):'')+
+      (marquee?`<rect x="${at(Math.min(marquee[0],marquee[2]))}" y="${at(Math.min(marquee[1],marquee[3]))}" width="${Math.abs(marquee[2]-marquee[0])*U}" height="${Math.abs(marquee[3]-marquee[1])*U}" fill="var(--hot)" fill-opacity=".14" stroke="var(--hot)" stroke-width="1.6" stroke-dasharray="5 3"/>`:'');
+  }
+  bar();buttons();
+}
+/* 下の帯：いま選んでいる物に合わせて、使えるボタンだけを出す */
+function bar(){
+  const p=only(),w=sel.size===1&&sw()[0],edit=(tool==='move'||tool==='multi')&&sel.size>0,g=edit&&[...sp(),...sw()].every(i=>i.g)&&new Set([...sp(),...sw()].map(i=>i.g)).size===1?(sp()[0]||sw()[0]).g:null,t=p&&T(p);
+  const show=(id,v)=>{$(id).hidden=!v};
+  show('one',edit);show('lref',edit&&p&&!g);show('lblk',!!g);show('spans',edit&&t?.span);show('rot',edit&&!w);show('mk',edit&&!g&&sel.size>1);show('un',!!g);show('keep',!!g&&sp().length);show('wbar',tool==='wire');
+  show('lap',laps.length);$('lap').textContent=`重なり ${laps.length}`;
+  if(p&&document.activeElement!==$('ref'))$('ref').value=p.ref;if(g&&document.activeElement!==$('blk'))$('blk').value=S.groups[g]||'';
+  if(edit&&t?.span){$('spanv').textContent=`足の間隔 ${p.s}穴（${(p.s*PITCH).toFixed(1)} mm）`;$('shorter').disabled=p.s<=t.span.min;$('longer').disabled=p.s>=t.span.max}
+  let m;
+  if(edit)m=g?'':p?t.name:w?`${KINDS[w.kind]} ${Math.round(length(w))} mm`:`${sel.size}個を選択中`;
+  else if(tool==='move')m=S.parts.length?'部品や線をドラッグで移動、2本指で拡大と移動':'「部品を置く」から部品を選んでください';
+  else if(tool==='multi')m='何もない所からドラッグして囲むか、1つずつタップで選ぶ';
+  else if(tool==='wire')m='';
+  else if(pick){const f=footAt(pick.x,pick.y),o=netHoles().map(q=>footAt(q[0],q[1])).filter(q=>q&&!(q.x===pick.x&&q.y===pick.y));
+    m=(f?`${f.part.ref}の${fname(f)}`:'穴')+`（横${pick.x+1} 縦${pick.y+1}）`+(o.length?` つながっている足：${o.map(q=>`${q.part.ref}の${fname(q)}`).join('、')}`:' つながっている足はありません')}
+  else m='足か穴に触れると、配線でつながっている所を全部示します';
+  $('msg').textContent=m;
+}
+function buttons(){const P=tab==='pen';$('undo').disabled=!(P?pen.canUndo:past.length);$('redo').disabled=!(P?pen.canRedo:future.length)}
+let raf=0;const later=()=>{raf||=requestAnimationFrame(()=>{raf=0;draw()})};
+
+/* ---------- 基板の操作 ---------- */
+const ptr=new Map();let act=null,pinch=null;
+function toBoard(P,e){const r=P.el.getBoundingClientRect(),dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2;return{x:V.cx+dir(P)*dx/V.s-.5,y:V.cy+dy/V.s-.5}}
+/* 触れた物。見えている面の線は、部品の足の上でなければ部品より優先する */
+function hit(b,reach,P){let best=null,bd=1e9,wire=null,wd=1e9,foot=1e9;
+  for(const p of S.parts){const[x0,y0,x1,y1]=pbox(p),d=Math.hypot(Math.max(x0-b.x,0,b.x-x1),Math.max(y0-b.y,0,b.y-y1)),c=Math.hypot(b.x-(x0+x1)/2,b.y-(y0+y1)/2)/1e3+(x1-x0)*(y1-y0)/1e4;if(d<=reach&&d+c<bd){bd=d+c;best=p}
+    for(const f of fpins(p))foot=Math.min(foot,Math.hypot(f.x-b.x,f.y-b.y))}
+  for(const w of S.wires){if((w.kind==='jump')===P.back)continue;const d=dist(w,b);if(d<wd){wd=d;wire=w}}
+  if(wire&&(wd<.4&&foot>.5||wd<=reach&&wd<bd))return wire.k;
+  return best?.k??null}
+function choose(b){let r=null,d=1e9;const hx=Math.round(b.x),hy=Math.round(b.y);
+  for(let y=hy-2;y<=hy+2;y++)for(let x=hx-2;x<=hx+2;x++){const q={x:clamp(x,0,B().cols-1),y:clamp(y,0,B().rows-1)};if(!hole(q.x,q.y))continue;const e=Math.hypot(b.x-q.x,b.y-q.y)+.2;if(e<d){d=e;r=q}}
+  for(const p of S.parts)for(const f of fpins(p)){const e=Math.hypot(b.x-f.x,b.y-f.y);if(e<d){d=e;r={x:f.x,y:f.y}}}
+  return r}
+function tip(e,q){const t=$('tip');t.hidden=!q;if(!q)return;
+  const f=footAt(q.x,q.y),s=document.createElement('small');t.replaceChildren(f?fname(f):'穴');s.textContent=f?f.part.ref:`横${q.x+1} 縦${q.y+1}`;t.append(s);
+  const r=$('panes').getBoundingClientRect();t.style.left=clamp(e.clientX-r.left,90,r.width-90)+'px';const y=e.clientY-r.top;t.style.top=(y<130?y+130:y-46)+'px'}
+function mid(){const[a,b]=[...ptr.values()];return{x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2,d:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)}}
+function drop(){if(act?.drag&&act.moved)S=JSON.parse(act.before);if(act?.was)sel=act.was;act=null;draft=marquee=null;tip()}
+function grab(){return{p:sp().map(p=>({...p})),w:sw().map(w=>structuredClone(w))}}
+/* 選んだ物を動かす。端や取り付け穴に当たったら、最後に置けた所で止まる */
+function shift(o,dx,dy){
+  const all=[...o.p.flatMap(fpins).map(f=>[f.x,f.y]),...o.w.flatMap(cells)],X=all.map(a=>a[0]),Y=all.map(a=>a[1]);
+  dx=clamp(dx,-Math.min(...X),B().cols-1-Math.max(...X));dy=clamp(dy,-Math.min(...Y),B().rows-1-Math.max(...Y));
+  if(!all.every(a=>hole(a[0]+dx,a[1]+dy)))return false;
+  const P=new Map(o.p.map(p=>[p.k,shiftP(p,dx,dy)])),W=new Map(o.w.map(w=>[w.k,shiftW(w,dx,dy)]));
+  S.parts=S.parts.map(p=>P.get(p.k)||p);S.wires=S.wires.map(w=>W.get(w.k)||w);return true}
+function wireTo(q){const a=draft.pts[0],b=[q.x,q.y];if(!draft.first&&(a[0]!==b[0]||a[1]!==b[1]))draft.first=Math.abs(b[0]-a[0])>=Math.abs(b[1]-a[1])?'h':'v';if(a[0]===b[0]&&a[1]===b[1])draft.first=null;
+  const pts=route(draft.kind,a,b,draft.first);if(goodW({kind:draft.kind,pts}))draft.pts=pts;else{const alt=route(draft.kind,a,b,draft.first==='h'?'v':'h');if(goodW({kind:draft.kind,pts:alt}))draft.pts=alt}}
+for(const P of panes){
+  const el=P.el;
+  el.addEventListener('pointerdown',e=>{
+    if(e.button>0||(e.pointerType==='touch'&&act?.pen))return;
+    document.activeElement?.blur?.();try{el.setPointerCapture(e.pointerId)}catch{}
+    if(e.pointerType==='pen'){ptr.clear();pinch=null;drop()}
+    ptr.set(e.pointerId,e);
+    if(ptr.size===2){drop();pinch={P,m:mid()};later();return}
+    if(ptr.size>2)return;
+    const b=toBoard(P,e);act={P,id:e.pointerId,b,x:e.clientX,y:e.clientY,pen:e.pointerType==='pen',before:snap(),was:new Set(sel)};
+    if(tool==='pick'){pick=choose(b);tip(e,pick)}
+    else if(tool==='wire'){const q=choose(b);if(q){draft={k:'draft',kind:wk,color:wc,pts:[[q.x,q.y],[q.x,q.y]]};tip(e,q)}}
+    else{const k=hit(b,(e.pointerType==='touch'?16:6)/V.s,P);act.cx=V.cx;act.cy=V.cy;
+      if(k){act.k=k;act.had=sel.has(k);if(!act.had){if(tool==='move')sel=new Set();for(const q of whole(k))sel.add(q)}act.drag=grab()}}
+    later();
+  });
+  el.addEventListener('pointermove',e=>{
+    if(!ptr.has(e.pointerId))return;ptr.set(e.pointerId,e);
+    if(pinch){if(ptr.size<2)return;
+      const m=mid(),o=pinch.m,r=pinch.P.el.getBoundingClientRect(),g=dir(pinch.P),s=clamp(V.s*m.d/(o.d||1),4,110),bx=V.cx+g*(o.x-r.left-r.width/2)/V.s,by=V.cy+(o.y-r.top-r.height/2)/V.s;
+      V.s=s;V.cx=clamp(bx-g*(m.x-r.left-r.width/2)/s,0,B().cols);V.cy=clamp(by-(m.y-r.top-r.height/2)/s,0,B().rows);pinch.m=m;zoomed=true;place();return}
+    if(!act||act.id!==e.pointerId)return;const b=toBoard(P,e);
+    if(tool==='pick'){pick=choose(b)||pick;tip(e,pick);later();return}
+    if(tool==='wire'){const q=draft&&choose(b);if(q){wireTo(q);tip(e,q);later()}return}
+    if(!act.moved&&Math.hypot(e.clientX-act.x,e.clientY-act.y)<6)return;act.moved=true;
+    if(act.drag){shift(act.drag,Math.round(b.x-act.b.x),Math.round(b.y-act.b.y));later()}
+    else if(tool==='multi'){marquee=[act.b.x,act.b.y,b.x,b.y];later()}
+    else{V.cx=clamp(act.cx-dir(P)*(e.clientX-act.x)/V.s,0,B().cols);V.cy=clamp(act.cy-(e.clientY-act.y)/V.s,0,B().rows);zoomed=true;place()}
+  });
+  const end=e=>{if(!ptr.delete(e.pointerId))return;
+    if(pinch){if(!ptr.size)pinch=null;return}
+    if(!act||act.id!==e.pointerId)return;
+    if(e.type==='pointercancel')drop();
+    else{
+      if(tool==='wire'&&draft){const{kind,color,pts}=draft,a=pts[0],z=pts.at(-1);if(a[0]!==z[0]||a[1]!==z[1]){const b=snap();S.wires.push({k:store.uid(),kind,pts,...(kind==='bare'?{}:{color})});commit(b)}}
+      else if(act.drag){if(act.moved)commit(act.before);else if(tool==='multi'&&act.had)for(const q of whole(act.k))sel.delete(q);else if(tool==='move'&&act.had&&sel.size>whole(act.k).length)sel=new Set(whole(act.k))}
+      else if(marquee){const[a,b,c,d]=marquee,x0=Math.min(a,c),x1=Math.max(a,c),y0=Math.min(b,d),y1=Math.max(b,d),inn=(x,y)=>x>=x0&&x<=x1&&y>=y0&&y<=y1;
+        for(const p of S.parts)if(fpins(p).every(f=>inn(f.x,f.y)))for(const q of whole(p.k))sel.add(q);
+        for(const w of S.wires)if(w.pts.every(q=>inn(q[0],q[1])))for(const q of whole(w.k))sel.add(q)}
+      else if(tool!=='pick'&&!act.moved)sel=new Set();
+      act=null;draft=marquee=null;tip()}
+    later()};
+  el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
+  el.addEventListener('wheel',e=>{e.preventDefault();const b=toBoard(P,e),s=clamp(V.s*Math.exp(-e.deltaY/400),4,110),k=V.s/s;V.cx=b.x+.5+(V.cx-b.x-.5)*k;V.cy=b.y+.5+(V.cy-b.y-.5)*k;V.s=s;zoomed=true;place()},{passive:false});
+  el.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
+}
+for(const g of['gesturestart','gesturechange','dblclick'])document.addEventListener(g,e=>e.preventDefault(),{passive:false});
+document.addEventListener('contextmenu',e=>{if(!e.target.closest('input'))e.preventDefault()});
+
+/* 選んだ物の真ん中を軸に90度回す。置けなければ近くへ寄せる。だめなら元のまま */
+function rotate(){
+  const o=grab(),bx=[...o.p.map(p=>{const[w,h]=pdims(p);return[p.x,p.y,p.x+w,p.y+h]}),...o.w.flatMap(w=>w.pts.map(q=>[q[0],q[1],q[0],q[1]]))];
+  const x0=Math.min(...bx.map(b=>b[0])),y0=Math.min(...bx.map(b=>b[1])),x1=Math.max(...bx.map(b=>b[2])),y1=Math.max(...bx.map(b=>b[3])),odd=((o.p[0]?.r||0)+1)%2,f=odd?Math.floor:Math.ceil;
+  const nx=f((x0+x1)/2-(y1-y0)/2),ny=f((y0+y1)/2-(x1-x0)/2),t=(x,y)=>[nx+(y1-y),ny+(x-x0)];                /* 右回り */
+  const ps=o.p.map(p=>{const c=t(fpins(p)[0].x,fpins(p)[0].y),n={...p,r:(p.r+1)%4,x:0,y:0},a=fpins(n)[0];n.x=c[0]-a.x;n.y=c[1]-a.y;return n}),ws=o.w.map(w=>({...w,pts:w.pts.map(q=>t(q[0],q[1]))}));
+  if(!(ps.every(good)&&ws.every(goodW))&&!seat(ps,ws,0,0))return;
+  const P=new Map(ps.map(p=>[p.k,p])),W=new Map(ws.map(w=>[w.k,w]));S.parts=S.parts.map(p=>P.get(p.k)||p);S.wires=S.wires.map(w=>W.get(w.k)||w)}
+$('rot').onclick=()=>edit(rotate);
+$('del').onclick=()=>edit(()=>{S.parts=S.parts.filter(p=>!sel.has(p.k));S.wires=S.wires.filter(w=>!sel.has(w.k));sel=new Set()});
+const span=n=>edit(()=>{const p=only(),o={...p},t=T(p);p.s=clamp(p.s+n,t.span.min,t.span.max);if(!good(p)&&!seat([p],[],0,0))Object.assign(p,o)});
+$('shorter').onclick=()=>span(-1);$('longer').onclick=()=>span(1);
+$('ref').onchange=e=>{const v=e.target.value.trim().slice(0,8),p=only();if(p&&v)edit(()=>{p.ref=v});else if(p)e.target.value=p.ref};
+const nextRef=(pre,also=[])=>{const u=new Set([...S.parts,...also].map(p=>p.ref));let i=1;while(u.has(pre+i))i++;return pre+i};
+const nogo=()=>{$('msg').textContent='入る場所がありません。基板の設定を確かめてください'};
+/* 部品と線の組を置く。記号は空いている番号に付け直す */
+function put(ps,ws,dx,dy,name){
+  const g=name?store.uid():null,P=[];for(const p of ps){const{g:_,...q}=structuredClone(p);P.push({...q,k:store.uid(),ref:nextRef(T(p).pre,P),...(g?{g}:{})})}
+  const W=ws.map(w=>{const{g:_,...q}=structuredClone(w);return{...q,k:store.uid(),...(g?{g}:{})}});if(tool!=='move'&&tool!=='multi')seg('tool','move');let ok=false;
+  edit(()=>{ok=seat(P,W,dx,dy,true);if(ok){S.parts.push(...P);S.wires.push(...W);if(g)S.groups[g]=name;sel=new Set([...P,...W].map(i=>i.k))}});if(!ok)nogo();return ok}
+function add(t){const p={ref:'',t:t.id,x:0,y:0,r:0,...(t.span?{s:t.pins[1].x}:{})},[w,h]=pdims(p);return put([p],[],Math.round(V.cx-.5-w/2),Math.round(V.cy-.5-h/2))}
+function addBlock(b){const X=b.parts.flatMap(p=>fpins(p)),w=Math.max(...X.map(f=>f.x)),h=Math.max(...X.map(f=>f.y));return put(b.parts,b.wires,Math.round(V.cx-.5-w/2),Math.round(V.cy-.5-h/2),b.name)}
+$('dup').onclick=()=>{const g=(sp()[0]||sw()[0])?.g,all=[...sp(),...sw()];put(sp(),sw(),2,2,g&&all.every(i=>i.g===g)?S.groups[g]:null)};
+$('mk').onclick=()=>edit(()=>{const g=store.uid();for(const i of[...sp(),...sw()])i.g=g;let n=1;const u=new Set(Object.values(S.groups));while(u.has('ブロック'+n))n++;S.groups[g]='ブロック'+n});
+$('un').onclick=()=>edit(()=>{for(const i of[...sp(),...sw()])delete i.g});
+$('blk').onchange=e=>{const g=(sp()[0]||sw()[0])?.g,v=e.target.value.trim();if(g&&v)edit(()=>{S.groups[g]=v.slice(0,40)});else if(g)e.target.value=S.groups[g]};
+/* ブロックを部品箱へ：左上を0にそろえて残す */
+$('keep').onclick=()=>{const g=sp()[0].g,name=S.groups[g],o=grab(),all=[...o.p.flatMap(fpins).map(f=>[f.x,f.y]),...o.w.flatMap(w=>w.pts)],x=Math.min(...all.map(a=>a[0])),y=Math.min(...all.map(a=>a[1])),id='b-'+store.uid();
+  const b=store.cleanBlock({id,name,parts:o.p.map(p=>shiftP(p,-x,-y)),wires:o.w.map(w=>shiftW(w,-x,-y))},lib);if(!b)return;blocks[id]=b;touch('blocks');$('keep').textContent='保存しました';setTimeout(()=>{$('keep').textContent='部品箱に保存'},1600)};
+$('fit').onclick=fit;
+/* 重なりを1つずつ見る */
+$('lap').onclick=()=>{lapAt=(lapAt+1)%laps.length;const l=laps[lapAt];seg('tool','move');sel=new Set([l.a.k,l.b.k]);V.cx=(l.r[0]+l.r[2])/2+.5;V.cy=(l.r[1]+l.r[3])/2+.5;V.s=Math.max(V.s,26);zoomed=true;place();draw();$('msg').textContent=`${l.a.ref}と${l.b.ref}が${l.same?'同じ穴を使っています':'重なっています'}`};
+
+/* ---------- 切り替え ---------- */
+/* 引く線の面が隠れていたら、両方を出す */
+function needSide(){if(S&&tool==='wire'&&(wk==='jump'?view==='back':view==='front'))seg('view','both')}
+function seg(id,v){for(const b of $(id).children)b.setAttribute('aria-pressed',b.dataset.v===v);set[id](v)}
+const set={
+  tabs(v){tab=v;$('board').hidden=v!=='board';$('pen').hidden=v!=='pen';if(v==='pen')pen.size();else zoomed?place():fit();draw()},
+  tool(v){tool=v;pick=null;if(v==='wire'||v==='pick')sel=new Set();if(v==='wire')needSide();draw()},
+  wkind(v){wk=v;$('wcol').hidden=v==='bare';needSide();if(S)draw()},
+  wcol(v){wc=v},
+  face(v){flip=v==='real';$('backname').textContent=flip?'裏（裏返した実物）':'裏（表から透かした図）';draw();place()},
+  view(v){if(!S)return;view=v;$('face').hidden=v==='front';for(const P of panes)P.el.hidden=v!=='both'&&P.el.dataset.side!==v;fit()},
+  ptool:v=>pen.set('ptool',v),width:v=>pen.set('width',v),fix:v=>pen.set('fix',v)};
+$('wcol').innerHTML=Object.entries(WCOL).map(([k,v])=>`<button data-v="${k}" aria-pressed="${k===wc}" aria-label="${k}" style="--c:${v}"></button>`).join('');
+for(const id in set)$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(b)seg(id,b.dataset.v)});
+
+/* ---------- 手書き ---------- */
+const pen=createInk({canvas:$('cv'),paper:$('paper'),onChange(){buttons();if(doc&&pen.data!==doc.ink)docChanged()},
+  onFinger(v){$('finger').textContent='指でも描く：'+(v?'オン':'オフ');$('finger').setAttribute('aria-pressed',v)}});
+$('finger').onclick=()=>pen.toggleFinger();$('clear').onclick=()=>pen.clear();
+
+/* ---------- 戻す、やり直す、キー ---------- */
+function step(from,to){if(!from.length||act)return;to.push(snap());S=JSON.parse(from.pop());settle();pick=null;draft=marquee=null;const k=baseKey;draw();docChanged();if(k!==baseKey)fit()}
+const undo=()=>tab==='pen'?pen.undo():step(past,future),redo=()=>tab==='pen'?pen.redo():step(future,past);
+$('undo').onclick=undo;$('redo').onclick=redo;
+addEventListener('keydown',e=>{
+  if(e.target.closest?.('input,select,dialog'))return;
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();return}
+  if(tab!=='board'||!sel.size)return;const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+  if(d){e.preventDefault();edit(()=>shift(grab(),d[0],d[1]))}
+  else if(e.key==='r')edit(rotate);else if(e.key==='Delete'||e.key==='Backspace')$('del').click();
+});
+
+/* ---------- 画面の上に出す窓 ---------- */
+for(const d of document.querySelectorAll('dialog'))d.addEventListener('click',e=>{if(e.target===d&&d.id!=='dType'||e.target.closest('[data-close]'))d.close()});
+let yes=null;function ask(text,label,f){$('askT').textContent=text;$('askY').textContent=label;yes=f;$('dAsk').showModal()}
+$('askY').onclick=()=>{$('dAsk').close();yes?.()};
+
+/* 部品箱 */
+const order=()=>Object.values(lib).sort((a,b)=>(PRESETS.findIndex(p=>p.id===a.id)+1||99)-(PRESETS.findIndex(p=>p.id===b.id)+1||99)||a.name.localeCompare(b.name,'ja'));
+function blockThumb(b){const X=b.parts.map(pbox).concat(b.wires.flatMap(w=>w.pts.map(q=>[q[0]-.3,q[1]-.3,q[0]+.3,q[1]+.3]))),x0=Math.min(...X.map(a=>a[0]))-.7,y0=Math.min(...X.map(a=>a[1]))-.7,x1=Math.max(...X.map(a=>a[2]))+.7,y1=Math.max(...X.map(a=>a[3]))+.7;
+  return`<svg viewBox="${at(x0)} ${at(y0)} ${(x1-x0)*U} ${(y1-y0)*U}" aria-hidden="true">${b.wires.map(w=>drawWire(w)).join('')}${b.parts.map(p=>partSVG(T(p),p)).join('')}</svg>`}
+function cards(){
+  const bs=Object.values(blocks).filter(b=>b.parts.every(T));$('bcards').innerHTML=bs.map(b=>`<div class="card"><button class="put" data-b="${esc(b.id)}">${blockThumb(b)}<strong>${esc(b.name)}</strong><span>${b.parts.length}部品、配線${b.wires.length}本</span></button><button class="ed" data-bd="${esc(b.id)}" aria-label="${esc(b.name)}を部品箱から削除">部品箱から削除</button></div>`).join('')||'<p>まだありません。基板で「複数選ぶ」を使ってブロックを作り、「部品箱に保存」を押すと、ここに並びます。</p>';
+  $('cards').innerHTML=order().map(t=>`<div class="card"><button class="put" data-id="${esc(t.id)}">${thumb(t)}<strong>${esc(t.name)}</strong><span>${esc(t.model)}</span></button><button class="ed" data-ed="${esc(t.id)}" aria-label="${esc(t.name)}の形を見る、直す">形を見る、直す</button></div>`).join('')}
+$('place').onclick=()=>{cards();$('dParts').showModal()};
+$('cards').onclick=e=>{const p=e.target.closest('.put'),d=e.target.closest('.ed');if(p){$('dParts').close();add(lib[p.dataset.id])}else if(d)openType(lib[d.dataset.ed])};
+$('bcards').onclick=e=>{const p=e.target.closest('.put'),d=e.target.closest('.ed');if(p){$('dParts').close();addBlock(blocks[p.dataset.b])}
+  else if(d){const b=blocks[d.dataset.bd];ask(`ブロック「${b.name}」を部品箱から削除しますか？ 基板に置いた物は残ります。`,'削除する',()=>{delete blocks[b.id];touch('blocks');cards()})}};
+$('newType').onclick=()=>openType(null);
+
+/* 部品の登録：方眼の穴をタップして足を決める */
+const EC=16,ER=12;let E=null;
+$('tColor').innerHTML=Object.keys(COLORS).map(k=>`<option>${k}</option>`).join('');
+$('tMark').innerHTML=Object.entries(MARKS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+const usedBy=id=>Object.values(docs).filter(d=>(d===doc?S.parts:d.parts).some(p=>p.t===id));
+function center(pos){const w=Math.max(...pos.map(q=>q[0])),h=Math.max(...pos.map(q=>q[1])),x=Math.max(0,Math.floor((Math.max(EC,w+3)-1-w)/2)),y=Math.max(0,Math.floor((Math.max(ER,h+3)-1-h)/2));return pos.map(q=>[q[0]+x,q[1]+y])}
+function openType(t){
+  const b=t?structuredClone(t):{id:null,name:'',model:'',pre:'U',color:'黒',show:'no',mark:'none',tpl:{k:'free'},pins:[],body:{shape:'rect',w:5,h:5,dx:0,dy:0},note:''};
+  const pos=b.pins.length?center(b.pins.map(q=>[q.x,q.y])):[];
+  E={...b,names:b.pins.map(q=>q.n),pos,auto:!t};
+  $('hType').textContent=t?'部品の形':'部品の登録';$('tDel').hidden=$('tCopy').hidden=!t;$('eerr').textContent='';
+  const m={tName:b.name,tModel:b.model,tPre:b.pre,tColor:b.color,tTpl:b.tpl.k,tN:b.tpl.n||8,tGap:b.tpl.gap||3,tShape:b.body.shape,tMark:b.mark,tW:b.body.w,tH:b.body.h,tDx:b.body.dx,tDy:b.body.dy,tNote:b.note};
+  for(const k in m)$(k).value=m[k];$('tShow').checked=b.show==='name';
+  tplFields();pinFields();grid();$('dType').showModal();$('dType').querySelector('.db').scrollTop=0;
+}
+function tplFields(){const k=$('tTpl').value;$('lN').hidden=k==='free'||k==='axial';$('lGap').hidden=k==='free';$('gapName').textContent=k==='dip'?'列の間隔（穴）':k==='axial'?'最初の間隔（穴）':'足の間隔（穴）'}
+function applyTpl(reset){
+  const k=$('tTpl').value;tplFields();if(k==='free'){grid();return}
+  if(reset){$('tN').value={dip:8,sip:2,axial:2}[k];$('tGap').value={dip:3,sip:1,axial:4}[k]}
+  let n=clamp(Math.round(+$('tN').value)||2,1,40),g=clamp(Math.round(+$('tGap').value)||1,1,20);if(k==='dip'){n=Math.max(2,n+n%2)}if(k==='axial'){n=2;g=Math.max(2,g)}
+  $('tN').value=n;$('tGap').value=g;E.pos=center(k==='dip'?dip(n,g):row(n,g));
+  if(E.auto){const r=v=>Math.round(v*10)/10;$('tW').value=k==='dip'?r(g*PITCH-1.2):k==='axial'?6.3:r(((n-1)*g+1)*PITCH);$('tH').value=k==='dip'?r(n/2*PITCH-.5):k==='axial'?2.3:2.5;$('tMark').value=k==='dip'?'notch':'none'}
+  pinFields();grid();
+}
+function read(){const v=i=>$(i).value,x0=Math.min(...E.pos.map(q=>q[0])),y0=Math.min(...E.pos.map(q=>q[1])),k=v('tTpl');
+  return cleanType({id:E.id||'new',name:v('tName').trim(),model:v('tModel').trim(),pre:v('tPre').trim()||'X',color:v('tColor'),show:$('tShow').checked?'name':'no',mark:v('tMark'),
+    tpl:k==='free'?null:{k,n:+v('tN'),gap:+v('tGap')},pins:E.pos.map((q,i)=>({x:q[0]-x0,y:q[1]-y0,n:(E.names[i]||'').trim()})),
+    span:k==='axial'?E.span||{min:2,max:12}:null,body:{shape:v('tShape'),w:v('tW'),h:v('tH'),dx:v('tDx')||0,dy:v('tDy')||0},note:v('tNote').trim()})}
+function grid(){
+  const t=read(),c=Math.max(EC,...E.pos.map(q=>q[0]+3)),r=Math.max(ER,...E.pos.map(q=>q[1]+3)),svg=$('egrid').firstElementChild;
+  let d='';for(let y=0;y<r;y++)for(let x=0;x<c;x++)d+=`M${at(x)} ${at(y)}h.01`;
+  svg.setAttribute('viewBox',`-4 -4 ${c*U+8} ${r*U+8}`);svg.dataset.c=c;svg.dataset.r=r;
+  svg.innerHTML=`<rect width="${c*U}" height="${r*U}" rx="3" fill="var(--board)" stroke="var(--edge)"/><path d="${d}" stroke="#5f431f" stroke-width="3.6" stroke-linecap="round"/>`+
+    (t?partSVG(t,{x:Math.min(...E.pos.map(q=>q[0])),y:Math.min(...E.pos.map(q=>q[1])),r:0,ref:''}):'');
+  $('enote').textContent=$('tNote').value;
+  const free=$('tTpl').value==='free';
+  $('ehint').textContent=free?`基板に実物を挿し、足が入った穴と同じ位置を1番から順にタップします。もう一度タップすると消えます。いま${E.pos.length}本。`:$('tTpl').value==='axial'?'足の間隔は、基板に置いたあとで変えられます。':'足の数と間隔に合わせて並べました。穴をタップすると、1本ずつ直せます。';
+}
+$('egrid').onclick=e=>{const svg=$('egrid').firstElementChild,m=svg.getScreenCTM?.();if(!m||$('tTpl').value==='axial')return;
+  const q=new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse()),x=Math.floor(q.x/U),y=Math.floor(q.y/U);if(x<0||y<0||x>=+svg.dataset.c||y>=+svg.dataset.r)return;
+  const i=E.pos.findIndex(p=>p[0]===x&&p[1]===y);if(i>=0){E.pos.splice(i,1);E.names.splice(i,1)}else{if(E.pos.length>=80)return;E.pos.push([x,y]);E.names[E.pos.length-1]=''}
+  $('tTpl').value='free';tplFields();$('eerr').textContent='';pinFields();grid()};
+function pinFields(){$('tPins').innerHTML=E.pos.map((_,i)=>`<label><i>${i+1}</i><input data-i="${i}" maxlength="16" autocomplete="off" value="${esc(E.names[i]||'')}"></label>`).join('')}
+$('tNote').oninput=()=>{$('enote').textContent=$('tNote').value};
+$('tPins').oninput=e=>{E.names[+e.target.dataset.i]=e.target.value;grid()};
+$('tTpl').onchange=()=>applyTpl(true);$('tN').onchange=$('tGap').onchange=()=>applyTpl(false);
+for(const i of['tW','tH','tDx','tDy'])$(i).addEventListener('input',()=>{E.auto=false;grid()});
+for(const i of['tShape','tMark','tColor','tShow'])$(i).addEventListener('change',grid);
+function saveType(copy){
+  const err=t=>{$('eerr').textContent=t;$('eerr').scrollIntoView({block:'nearest'})};
+  if(!$('tName').value.trim())return err('名前を入れてください。');if(!E.pos.length)return err('足の穴を1つ以上選んでください。');
+  if(!(+$('tW').value>0&&+$('tH').value>0))return err('本体の横と縦を0より大きい数字で入れてください。');
+  const t=read(),old=E.id&&!copy?lib[E.id]:null;t.id=old?old.id:'u-'+store.uid();t.own=true;if(copy)t.name=(t.name+' の複製').slice(0,60);lib[t.id]=t;
+  if(old){for(const p of S.parts)if(p.t===t.id){if(t.span)p.s=clamp(p.s??t.pins[1].x,t.span.min,t.span.max);else delete p.s}
+    for(const d of Object.values(docs))if(d!==doc&&d.parts.some(p=>p.t===t.id)){docs[d.id]=store.cleanDoc(d,lib);touch('c:'+d.id)}
+    for(const id in blocks)blocks[id]=store.cleanBlock(blocks[id],lib)||blocks[id];touch('blocks');
+    const b=snap();settle();if(b!==snap()||S.parts.some(p=>p.t===t.id))docChanged()}
+  touch('lib');cards();draw();$('dType').close()}
+$('tSave').onclick=()=>saveType(false);$('tCopy').onclick=()=>saveType(true);
+$('tDel').onclick=()=>{const t=lib[E.id],u=usedBy(t.id);if(u.length){$('eerr').textContent=`「${u[0].name}」で使っているので消せません。先に基板から削除してください。`;return}
+  const ub=Object.values(blocks).find(b=>b.parts.some(p=>p.t===t.id));if(ub){$('eerr').textContent=`ブロック「${ub.name}」で使っているので消せません。先にブロックを部品箱から削除してください。`;return}
+  ask(`「${t.name}」を部品箱から削除しますか？ 元には戻せません。`,'削除する',()=>{delete lib[t.id];past.length=future.length=0;touch('lib');cards();draw();$('dType').close()})};
+
+/* 回路 */
+function show(d){flush();if(doc)doc.ink=pen.data;doc=docs[d.id];S={board:doc.board,parts:doc.parts,wires:doc.wires,groups:doc.groups};past.length=future.length=0;sel=new Set();pick=act=draft=marquee=null;settle();pen.load(doc.ink);
+  meta.cur=doc.id;touch('meta');$('cname').textContent=doc.name;zoomed=false;baseKey='';draw();if(tab==='pen')pen.size();else fit()}
+const fresh=(name,board)=>{const d={id:store.uid(),name,board:{...board},parts:[],wires:[],groups:{},ink:[],time:Date.now()};docs[d.id]=d;touch('c:'+d.id);return d};
+const when=t=>new Date(t).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+function circuits(){$('cInput').value=doc.name;
+  $('cList').innerHTML=Object.values(docs).filter(d=>d!==doc).sort((a,b)=>b.time-a.time).map(d=>`<button data-id="${esc(d.id)}"><span>${esc(d.name)}</span><small>部品${d.parts.length}個、${when(d.time)}</small></button>`).join('')}
+$('cname').onclick=()=>{circuits();$('dCir').showModal()};
+$('cInput').onchange=e=>{const v=e.target.value.trim();if(!v){e.target.value=doc.name;return}doc.name=v;$('cname').textContent=v;docChanged()};
+$('cList').onclick=e=>{const b=e.target.closest('button');if(b){show(docs[b.dataset.id]);$('dCir').close()}};
+$('cNew').onclick=()=>{show(fresh('新しい回路',S.board));circuits();$('cInput').focus();$('cInput').select()};
+$('cDup').onclick=()=>{const d=fresh((doc.name+' の複製').slice(0,60),S.board);Object.assign(d,structuredClone(S));d.ink=structuredClone(pen.data);show(d);circuits()};
+$('cDel').onclick=()=>ask(`回路「${doc.name}」を削除しますか？ 元には戻せません。`,'削除する',()=>{const id=doc.id,b=S.board;delete docs[id];touch('c:'+id);doc=null;
+  show(Object.values(docs).sort((x,y)=>y.time-x.time)[0]||fresh('新しい回路',b));circuits()});
+
+/* 基板の設定 */
+function boardFields(){const b=B(),a=b.kind==='akizuki-b';$('bKind').value=b.kind;$('bCols').value=b.cols;$('bRows').value=b.rows;$('bBoth').checked=b.both;$('bCut').checked=b.cut;for(const i of['bCols','bRows','bBoth','bCut'])$(i).disabled=a;
+  $('bNote').textContent=a?'穴の数は商品写真から数えました（横36×縦27、四隅は3つずつなし）。実物が手元に来たら、数を確かめてください。':'穴の間隔は2.54 mmです。'}
+$('bset').onclick=()=>{boardFields();$('dBoard').showModal()};
+function setBoard(f){const n=S.parts.length,m=S.wires.length;edit(()=>{S.board=store.cleanBoard({...S.board,...f});settle();pick=null});fit();boardFields();if(S.parts.length<n||S.wires.length<m)$('bNote').textContent=`入りきらない部品${n-S.parts.length}個と配線${m-S.wires.length}本を外しました。「戻す」で元に戻せます。`}
+$('bKind').onchange=e=>setBoard(e.target.value==='akizuki-b'?store.AKI:{kind:'free'});
+for(const[i,k]of[['bCols','cols'],['bRows','rows']])$(i).onchange=e=>{+e.target.value>0?setBoard({[k]:e.target.value}):boardFields()};
+$('bBoth').onchange=e=>setBoard({both:e.target.checked});$('bCut').onchange=e=>setBoard({cut:e.target.checked});
+
+/* ファイル */
+const say=t=>{$('fMsg').textContent=t};let dl=null;
+$('file').onclick=()=>{say('');$('ver').textContent=`版 ${VERSION}`;$('dFile').showModal()};
+const out=all=>{docChanged();return store.pack(all?Object.values(docs):[doc],lib,blocks,all)};
+async function save(all){
+  const d=new Date(),day=`${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;
+  const filename=(all?'回路設計アプリ_全部_'+day:doc.name.replace(/[\\/:*?"<>|#&'\s]+/g,'_')+'_'+day)+'.json',data=out(all);
+  try{
+    if(dl)await dl.save({filename,data});
+    else if(!window.claude){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e4)}
+    else return say('この画面では書き出せません。「文字としてコピー」を使い、メモなどに貼って残してください。');
+    say(`「${filename}」を書き出しました。`);
+  }catch(e){say(e?.code==='declined'?'書き出しをやめました。':'書き出せませんでした。「文字としてコピー」を使い、メモなどに貼って残してください。')}
+}
+$('fOne').onclick=()=>save(false);$('fAll').onclick=()=>save(true);
+$('fCopy').onclick=()=>navigator.clipboard.writeText(out(true)).then(()=>say('全部の内容をコピーしました。'),()=>say('コピーできませんでした。'));
+$('fIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{docChanged();const r=store.unpack(await f.text(),docs,lib,blocks);for(const t of r.types)lib[t.id]=t;for(const d of r.docs){docs[d.id]=d;touch('c:'+d.id)}if(r.types.length)touch('lib');for(const b of r.blocks)blocks[b.id]=b;if(r.blocks.length)touch('blocks');if(r.docs.length)show(r.docs[0]);
+    say(`回路を${r.docs.length}個、部品を${r.types.length}種類、ブロックを${r.blocks.length}個読み込みました。`+(r.same?`同じ内容の回路${r.same}個は飛ばしました。`:''))}
+  catch{say('このアプリで書き出したファイルではないため、読み込めませんでした。')}};
+
+/* ---------- 始める ---------- */
+const ro=new ResizeObserver(()=>{if(!doc)return;if(tab==='pen')pen.size();else zoomed?place():fit()});ro.observe($('panes'));ro.observe($('paper'));
+const raw=await store.open();
+meta={cur:raw?.meta?.cur??null,seen:Array.isArray(raw?.meta?.seen)?raw.meta.seen:[]};
+for(const t of Object.values(raw?.lib||{})){const k=cleanType(t);if(k?.id)lib[k.id]=k}
+/* 用意した部品：初めての物は足し、自分で直していない物は新しい内容に入れ替える */
+for(const p of PRESETS)if(!meta.seen.includes(p.id)||lib[p.id]&&!lib[p.id].own)lib[p.id]=cleanType(p);
+for(const b of Object.values(raw?.blocks||{})){const k=store.cleanBlock(b,lib);if(k)blocks[k.id]=k}
+for(const b of BLOCKS)if(!meta.seen.includes(b.id)){const k=store.cleanBlock(b,lib);if(k)blocks[k.id]=k}
+meta.seen=[...new Set([...meta.seen,...PRESETS.map(p=>p.id),...BLOCKS.map(b=>b.id)])];touch('lib','blocks');
+for(const[k,v]of Object.entries(raw||{}))if(k.startsWith('c:')){const d=store.cleanDoc(v,lib);if(d)docs[d.id]=d}
+if(!Object.keys(docs).length)fresh('双方向チョッパ',store.AKI);
+seg('view','both');
+function boot(h){flip=!!h?.flip;show(docs[meta.cur]||Object.values(docs).sort((a,b)=>b.time-a.time)[0]);seg('face',flip?'real':'same');if(h?.tab==='pen')seg('tabs','pen')}
+const hot=window.claude?.hot;hot?.snapshot?.(()=>{flush();return{flip,tab}});
+hot?.ready?hot.ready(boot):boot(hot?.data);
+if(!raw)note('保存できません。書き出してください',true);
+dl=await window.claude?.use?.('downloads')??null;
+
+/* ---------- オフライン（GitHub Pages に置いたとき） ---------- */
+if(!window.claude&&'serviceWorker'in navigator&&/^https?:$/.test(location.protocol)){
+  const had=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{if(had){$('newver').hidden=false}});
+  navigator.serviceWorker.register('./sw.js').then(r=>r.update()).catch(()=>{});
+}
+$('newver').onclick=async()=>{await flush();location.reload()};
