@@ -18,7 +18,7 @@
 <header class="bar">
   <button id="cname" class="name" title="回路の切り替えと名前"></button>
   <div class="seg" id="tabs">
-    <button data-v="sch" aria-pressed="false">回路図</button><button data-v="board" aria-pressed="true">基板</button><button data-v="pen" aria-pressed="false">手書き</button>
+    <button data-v="sch" aria-pressed="false">回路図</button><button data-v="board" aria-pressed="true">基板</button><button data-v="solder" aria-pressed="false">はんだ</button><button data-v="pen" aria-pressed="false">手書き</button>
   </div>
   <button id="chk">確認</button>
   <span class="gap"></span>
@@ -93,6 +93,23 @@
   </div>
 </section>
 
+<section id="solder" hidden>
+  <div class="bar flat">
+    <div class="seg" id="dface">
+      <button data-v="back" aria-pressed="true">裏返した実物</button><button data-v="front" aria-pressed="false">表</button>
+    </div>
+    <button id="dfit">全体を表示</button>
+    <span id="dcount"></span>
+    <span class="gap"></span>
+    <button id="dreset">印を全部消す</button>
+  </div>
+  <div class="work">
+    <div id="dview" class="pane"><b id="dname"></b><svg role="img" aria-label="はんだ付けする面の図"><g class="w"></g></svg></div>
+    <div id="dlist"></div>
+  </div>
+  <div class="bar foot"><span id="dmsg" class="msg" aria-live="polite"></span><span class="gap"></span><button id="dnext" class="go"></button></div>
+</section>
+
 <section id="pen" hidden>
   <div class="bar flat">
     <div class="seg" id="ptool">
@@ -111,7 +128,7 @@
 </section>
 
 <dialog id="dParts" aria-labelledby="hParts">
-  <div class="dh"><h2 id="hParts">部品を置く</h2><button id="newType" class="go">新しく登録</button><button data-close>閉じる</button></div>
+  <div class="dh"><h2 id="hParts">部品を置く</h2><button id="aiPart">AIの答えから追加</button><button id="newType" class="go">新しく登録</button><button data-close>閉じる</button></div>
   <div class="db"><div id="from"><h3 id="fromT"></h3><div class="acts"><button id="fromAll" class="go"></button></div><div id="fcards" class="cards"></div></div><div id="blks"><h3>ブロック</h3><div id="bcards" class="cards"></div></div><h3>部品</h3><div id="cards" class="cards"></div></div>
 </dialog>
 
@@ -122,6 +139,7 @@
       <div id="egrid"><svg role="img" aria-label="足の穴を選ぶ方眼"></svg></div>
       <p id="ehint"></p>
       <p id="enote"></p>
+      <label class="ck" id="lDone"><input id="tDone" type="checkbox">足の並びと名前を、データシートと見比べた</label>
       <p id="eerr" class="err" role="alert"></p>
     </div>
     <div class="form">
@@ -164,6 +182,10 @@
     <label class="wide ck"><input id="uTap" type="checkbox">2本指でトンと触れると戻す、3本指ならやり直す</label>
     <p class="wide" id="tapNote" hidden></p>
     <label class="wide ck"><input id="uSnd" type="checkbox">効果音を鳴らす</label>
+    <h3 class="wide">並べ方の注意を出す目安</h3>
+    <label>近くに置く部品（mm）<input id="uNear" type="number" inputmode="numeric" min="2" max="200"></label>
+    <label>ゲートの配線（mm）<input id="uGate" type="number" inputmode="numeric" min="5" max="300"></label>
+    <p class="wide">決まった基準ではなく、見直すきっかけにする値です。</p>
     <h3 class="wide">手書き</h3>
     <label class="wide">用紙の上の「戻す」<select id="uHist"><option value="left">左下に置く</option><option value="right">右下に置く</option><option value="none">置かない</option></select></label>
     <label class="wide ck"><input id="uDbl" type="checkbox">線のない所を、ペンで2回トントンと突くと戻す</label>
@@ -187,7 +209,26 @@
     <div class="acts"><button id="fOne" class="go">この回路を書き出す</button><button id="fAll">全部を書き出す</button><button id="fCopy">文字としてコピー</button></div>
     <label class="pick">書き出したファイルを読み込む<input id="fIn" type="file" accept=".json,application/json"></label>
     <p id="fMsg" role="status"></p>
+    <div class="pick"><h3>AIに相談する</h3>
+      <p>部品、つながり、配置、確認の結果を文章にします。コピーかファイルで、AIに渡してください。手書きの内容は入りません。</p>
+      <label class="line">相談したいこと<textarea id="aAsk" rows="3" maxlength="2000"></textarea></label>
+      <div class="acts"><button id="aCopy" class="go">文章をコピー</button><button id="aSave">.mdファイルで書き出す</button></div>
+      <p id="aMsg" role="status"></p></div>
     <p id="ver"></p>
+  </div>
+</dialog>
+
+<dialog id="dAI" class="slim" aria-labelledby="hAI">
+  <div class="dh"><h2 id="hAI">AIの答えから部品を追加</h2><button data-close>閉じる</button></div>
+  <div class="db">
+    <h3>1. AIに頼む</h3>
+    <p>頼み文をコピーしてAIに貼り、部品のデータシートを添付して送ります。</p>
+    <div class="acts"><button id="iAsk" class="go">頼み文をコピー</button></div>
+    <h3>2. 答えを貼る</h3>
+    <textarea id="iText" rows="5" aria-label="AIの答え" placeholder="AIの答えを、全部まとめて貼ります" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+    <div class="acts"><button id="iRead" class="go">読み取る</button><label class="file">ファイルから読む<input id="iFile" type="file" accept=".json,.md,.txt,application/json,text/plain,text/markdown"></label></div>
+    <p id="iMsg" role="status"></p>
+    <div id="iOut"></div>
   </div>
 </dialog>
 

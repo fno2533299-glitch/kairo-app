@@ -35,8 +35,9 @@ export function cleanBlock(b,lib){if(!b||typeof b!=='object')return null;const n
   return!parts.length||parts.length<n?null:{id:String(b.id||uid()).slice(0,60),name:String(b.name||'ブロック').slice(0,40),parts,wires}}
 export function cleanDoc(d,lib){
   if(!d||typeof d!=='object')return null;const board=cleanBoard(d.board),parts=cleanParts(d.parts,lib),wires=cleanWires(d.wires,(x,y)=>hasHole(board,x,y));
+  const done={};for(const[k,v]of Object.entries(d.done&&typeof d.done==='object'?d.done:{}).slice(0,3000))if(typeof v==='string')done[k.slice(0,40)]=v.slice(0,300);
   return{id:String(d.id||uid()).slice(0,60),name:String(d.name||'名前のない回路').slice(0,60),board,time:int(d.time,0,9e15,Date.now()),
-    parts,wires,groups:cleanGroups(d.groups,[...parts,...wires]),sch:cleanSch(d.sch,lib,uid),
+    parts,wires,groups:cleanGroups(d.groups,[...parts,...wires]),sch:cleanSch(d.sch,lib,uid),done,
     ink:(Array.isArray(d.ink)?d.ink:[]).filter(s=>Array.isArray(s)&&s.length&&s.every(q=>Array.isArray(q)&&q.length>2&&q.every(Number.isFinite)))};
 }
 /* 書き出すファイルの中身。使っている部品の形も一緒に入れる。 */
@@ -48,6 +49,7 @@ export function unpack(text,docs,lib,blocks){
   const L={...lib},map={},types=[],out=[],blk=[];let same=0;
   const re=a=>(Array.isArray(a)?a:[]).map(p=>({...p,t:map[p?.t]??p?.t}));
   for(const raw of Array.isArray(f.parts)?f.parts:[]){const t=cleanType(raw);if(!t||!t.id)continue;const old=t.id;
+    if(L[old]&&!L[old].own&&!t.own){map[old]=old;continue}                 /* 用意した部品どうしは、版が違っても同じ物 */
     if(L[old]&&JSON.stringify({...cleanType(L[old]),own:0})!==JSON.stringify({...t,own:0})){t.id='u-'+uid();t.name=(t.name+'（読み込み）').slice(0,60);t.own=true}
     else if(L[old]){map[old]=old;continue}
     map[old]=t.id;L[t.id]=t;types.push(t)}

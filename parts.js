@@ -10,7 +10,7 @@ export const row=(n,gap=1)=>Array.from({length:n},(_,i)=>[i*gap,0]);
 const mk=(pos,names)=>pos.map(([x,y],i)=>({x,y,n:names?.[i]??''}));
 const res=(id,v)=>({id,name:'抵抗 '+v,model:'1/4 W カーボン',pre:'R',color:'青',show:'no',mark:'none',tpl:{k:'axial',n:2,gap:4},pins:mk(row(2,4)),span:{min:3,max:12},body:{shape:'rect',w:6.3,h:2.3,dx:0,dy:0},note:'本体の大きさは目安です。'});
 export const PRESETS=[
- {id:'p-tlp250h',name:'ゲートドライバ',model:'TLP250H',pre:'U',color:'黒',show:'no',mark:'notch',tpl:{k:'dip',n:8,gap:3},pins:mk(dip(8),['未使用','アノード','カソード','未使用','GND','出力 VO','未使用','VCC']),body:{shape:'rect',w:6.4,h:9.7,dx:0,dy:0},note:'足の名前はデータシートで確認しました。本体の大きさは目安です。ICソケットは本体より少し大きいので、周りを空けてください。'},
+ {id:'p-tlp250h',name:'ゲートドライバ',model:'TLP250H',pre:'U',color:'黒',show:'no',mark:'notch',tpl:{k:'dip',n:8,gap:3},pins:mk(dip(8),['未使用','アノード','カソード','未使用','GND','出力 VO','未使用','VCC']),body:{shape:'rect',w:6.4,h:9.7,dx:0,dy:0},note:'足の名前はデータシートで確認しました。本体の大きさは目安です。ICソケットは本体より少し大きいので、周りを空けてください。',bypass:[{a:8,b:5,v:'0.1 µF',mm:10}]},
  {id:'p-tk5r3a06pl',name:'MOSFET',model:'TK5R3A06PL',pre:'Q',color:'黒',show:'name',mark:'front',tpl:{k:'sip',n:3,gap:1},pins:mk(row(3),['G','D','S']),body:{shape:'rect',w:10,h:4.5,dx:0,dy:0},note:'足の並びはデータシート、本体の大きさはメーカーの製品ページで確認しました。足に対する本体の前後位置は目安です。'},
  {id:'p-coil331',name:'コイル 330 µH',model:'TCV-331M-9A-8026',pre:'L',color:'銅',show:'no',mark:'none',tpl:{k:'sip',n:2,gap:4},pins:mk(row(2,4)),body:{shape:'rect',w:12,h:25,dx:0,dy:0},note:'大きさはデータシートの最大値です。足の間隔は参考値の10 mmで、穴4つ分（10.16 mm）に入れます。'},
  {id:'p-ecap470',name:'電解コンデンサ 470 µF 35 V',model:'35ZLH470MEFC10X16',pre:'C',color:'紺',show:'name',mark:'minus',tpl:{k:'sip',n:2,gap:2},pins:mk(row(2,2),['＋','−']),body:{shape:'round',w:10,h:10,dx:0,dy:0},note:'直径と足の間隔（5 mm）は商品ページで確認しました。帯のある側が−です。'},
@@ -84,7 +84,10 @@ export function cleanType(t){
   const pins=t.pins.slice(0,80).map(q=>({x:Math.round(num(q?.x,0,60,0)),y:Math.round(num(q?.y,0,60,0)),n:str(q?.n,16)}));
   const x0=Math.min(...pins.map(q=>q.x)),y0=Math.min(...pins.map(q=>q.y));for(const q of pins){q.x-=x0;q.y-=y0}
   const span=t.span&&pins.length===2&&pins[0].x===0&&pins[1].y===0&&pins[1].x>0?{min:num(t.span.min,1,12,2),max:num(t.span.max,2,30,12)}:undefined,b=t.body||{};
+  const by=(Array.isArray(t.bypass)?t.bypass:[]).slice(0,4).map(q=>({a:Math.round(num(q?.a,1,pins.length,0)),b:Math.round(num(q?.b,1,pins.length,0)),v:str(q?.v,16),mm:num(q?.mm,1,100,10)})).filter(q=>q.a&&q.b&&q.a!==q.b);
   return{id:str(t.id,60),name:str(t.name,60)||'名前なし',model:str(t.model,60),pre:str(t.pre,4)||'X',color:COLORS[t.color]?t.color:'灰',show:t.show==='name'?'name':'no',mark:MARKS[t.mark]?t.mark:'none',
     tpl:t.tpl&&['dip','sip','axial'].includes(t.tpl.k)?{k:t.tpl.k,n:num(t.tpl.n,1,80,2),gap:num(t.tpl.gap,1,30,1)}:{k:'free'},pins,...(span?{span}:{}),
-    body:{shape:b.shape==='round'?'round':'rect',w:num(b.w,.5,150,5),h:num(b.h,.5,150,5),dx:num(b.dx,-60,60,0),dy:num(b.dy,-60,60,0)},note:str(t.note,300),...(t.own?{own:true}:{}),...(t.out?{out:true}:{})};
+    body:{shape:b.shape==='round'?'round':'rect',w:num(b.w,.5,150,5),h:num(b.h,.5,150,5),dx:num(b.dx,-60,60,0),dy:num(b.dy,-60,60,0)},note:str(t.note,300),...(t.own?{own:true}:{}),...(t.out?{out:true}:{}),
+    /* todo = 足の並びをまだデータシートと見比べていない。bypass = この足の間に、このコンデンサを mm 以内で置く */
+    ...(t.todo?{todo:true}:{}),...(by.length?{bypass:by}:{})};
 }
