@@ -3,12 +3,12 @@ import {KINDS,WCOL,cells,route,length,dist,drawWire,nets,overlaps} from './wires
 import * as store from './store.js';
 import {createInk,INKS} from './ink.js';
 import {createSound} from './sound.js';
-const VERSION='3.2.0';                                              /* 更新したら sw.js の V も同じにする */
+const VERSION='3.3.0';                                              /* 更新したら sw.js の V も同じにする */
 const $=i=>document.getElementById(i),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 
 /* ---------- データ ---------- */
 /* S = 戻す対象：{board, parts, wires, groups:{ブロックの番号: 名前}}。部品と線の g が同じ物は1つのブロック */
-let lib={},blocks={},docs={},doc=null,S=null,meta={cur:null,seen:[]},ui={dir:'h',swap:false,map:true,join:true,scrub:true,fix:'hold',width:'2.6',pc:0,mc:10,hist:'left',tap:true,snd:true};
+let lib={},blocks={},docs={},doc=null,S=null,meta={cur:null,seen:[]},ui={dir:'h',swap:false,map:true,join:true,scrub:true,fix:'hold',width:'2.6',pc:0,mc:10,hist:'left',tap:true,snd:true,dbl:true};
 let tab='board',tool='move',view='both',flip=false,sel=new Set(),pick=null,zoomed=false,wk='bare',wc='赤',draft=null,marquee=null,laps=[],lapAt=-1;
 const V={s:20,cx:12.5,cy:7.5},past=[],future=[],snap=()=>JSON.stringify(S);
 const sound=createSound(),keepUi=()=>{meta.ui=ui;touch('meta')};
@@ -254,9 +254,9 @@ const set={
   wcol(v){wc=v},
   face(v){flip=v==='real';$('backname').textContent=flip?'裏（裏返した実物）':'裏（表から透かした図）';draw();place()},
   view(v){if(!S)return;view=v;$('face').hidden=v==='front';for(const P of panes)P.el.hidden=v!=='both'&&P.el.dataset.side!==v;corner();zoomed?place():fit();drawMap()},
-  ptool(v){pen.set('ptool',v);if(v!=='erase'){marker=v==='mark';swatches()}},
+  ptool(v){pen.set('ptool',v);if(v==='pen'||v==='mark'){marker=v==='mark';swatches()}},
   width(v){ui.width=v;pen.set('width',v)},
-  col(v){ui[marker?'mc':'pc']=+v;pen.set('color',v);if($('ptool').querySelector('[aria-pressed=true]').dataset.v==='erase')seg('ptool',marker?'mark':'pen')}};
+  col(v){ui[marker?'mc':'pc']=+v;pen.set('color',v);if($('ptool').querySelector('[aria-pressed=true]').dataset.v.match(/erase|move/))seg('ptool',marker?'mark':'pen')}};
 /* 色はペンと蛍光ペンで別々に覚える。消しゴムのときに色を選ぶと、直前のペンに戻る */
 let marker=false;
 function swatches(){const now=ui[marker?'mc':'pc'];$('col').innerHTML=Object.entries(INKS).filter(([k])=>k>=10===marker).map(([k,v])=>`<button data-v="${k}" aria-pressed="${+k===now}" aria-label="${v[0]}" style="--c:${v[1]}"></button>`).join('');pen.set('color',now)}
@@ -273,15 +273,18 @@ $('clear').onclick=()=>pen.clear();
 function step(from,to){if(!from.length||act)return;to.push(snap());S=JSON.parse(from.pop());settle();pick=null;draft=marquee=null;const k=baseKey;draw();docChanged();if(k!==baseKey)fit()}
 const undo=()=>tab==='pen'?pen.undo():step(past,future),redo=()=>tab==='pen'?pen.redo():step(future,past);
 $('undo').onclick=$('undo2').onclick=undo;$('redo').onclick=$('redo2').onclick=redo;
-/* 2本指でトンと触れたら戻す、3本指ならやり直す。動かしたとき、長いとき、ペンの前後、手のひらは数えない */
+/* 2本指でトンと触れたら戻す、3本指ならやり直す。動かしたとき、長いとき、ペンの直後は数えない。
+   端末によって指の触れ方の値が違うので、判定の結果を設定の画面に出す */
 let lastPen=-1e4;
 function taps(el,start,done){
-  const on=new Map();let n=0,t0=0,ok=false;const now=()=>performance.now();
-  el.addEventListener('pointerdown',e=>{if(e.pointerType==='pen'){lastPen=now();ok=false;return}if(e.pointerType!=='touch')return;
-    if(!on.size){n=0;t0=now();ok=ui.tap&&t0-lastPen>500;start()}on.set(e.pointerId,[e.clientX,e.clientY]);n=Math.max(n,on.size);if(e.width>70||e.height>70||e.target.closest('button,#map'))ok=false});
-  el.addEventListener('pointermove',e=>{if(e.pointerType==='pen'){lastPen=now();ok=false}else{const p=on.get(e.pointerId);if(p&&Math.hypot(e.clientX-p[0],e.clientY-p[1])>14)ok=false}});
-  for(const t of['pointerup','pointercancel'])el.addEventListener(t,e=>{if(e.pointerType==='pen'){lastPen=now();return}if(!on.delete(e.pointerId))return;if(t==='pointercancel')ok=false;
-    if(!on.size&&ok&&now()-t0<400&&(n===2||n===3)){done();n===2?undo():redo()}})}
+  const on=new Map();let n=0,t0=0,why='',go=0,big=0;const now=()=>performance.now();
+  el.addEventListener('pointerdown',e=>{if(e.pointerType==='pen'){lastPen=now();why='ペンが触れた';return}if(e.pointerType!=='touch')return;
+    if(!on.size){n=go=big=0;t0=now();why=t0-lastPen>400?'':'ペンの直後';start()}on.set(e.pointerId,[e.clientX,e.clientY]);n=Math.max(n,on.size);big=Math.max(big,e.width,e.height);if(e.target.closest('button,#map'))why='ボタンの上'});
+  el.addEventListener('pointermove',e=>{if(e.pointerType==='pen'){lastPen=now();why='ペンが触れた'}else{const p=on.get(e.pointerId);if(p)go=Math.max(go,Math.hypot(e.clientX-p[0],e.clientY-p[1]))}});
+  for(const t of['pointerup','pointercancel'])el.addEventListener(t,e=>{if(e.pointerType==='pen'){lastPen=now();return}if(!on.delete(e.pointerId))return;if(t==='pointercancel')why='iPadが取り消した';
+    if(on.size||n<2)return;const ms=now()-t0;why||=n>3?'4本以上':go>24?'動いた':ms>600?'長い':big>160?'手のひら':'';
+    $('tapNote').hidden=false;$('tapNote').textContent=`前回の判定：${n}本、${Math.round(ms)}ミリ秒、動き${Math.round(go)}、幅${Math.round(big)}。${why?`数えなかった（${why}）`:'受け付けた'}`;
+    if(!why&&ui.tap){done();n===2?undo():redo()}})}
 taps($('paper'),()=>{},()=>{});
 {let v=null;taps($('panes'),()=>{v={...V,z:zoomed}},()=>{const{z,...q}=v;Object.assign(V,q);zoomed=z;place()})}
 addEventListener('keydown',e=>{
@@ -389,11 +392,11 @@ $('cDel').onclick=()=>ask(`回路「${doc.name}」を削除しますか？ 元�
   show(Object.values(docs).sort((x,y)=>y.time-x.time)[0]||fresh('新しい回路',b));circuits()});
 
 /* 設定：画面と手書き */
-function uiFields(){$('uLay').value=ui.dir+(ui.swap?1:0);$('uMap').checked=ui.map;$('uJoin').checked=ui.join;$('uScrub').checked=ui.scrub;$('uTap').checked=ui.tap;$('uSnd').checked=ui.snd;$('uHist').value=ui.hist}
+function uiFields(){$('uLay').value=ui.dir+(ui.swap?1:0);$('uMap').checked=ui.map;$('uJoin').checked=ui.join;$('uScrub').checked=ui.scrub;$('uDbl').checked=ui.dbl;$('uTap').checked=ui.tap;$('uSnd').checked=ui.snd;$('uHist').value=ui.hist}
 $('uLay').onchange=e=>{ui.dir=e.target.value[0];ui.swap=e.target.value[1]==='1';arrange(true)};
 $('uMap').onchange=e=>{ui.map=e.target.checked;arrange(true)};
 $('uFinger').checked=true;$('uFinger').onchange=e=>pen.setFinger(e.target.checked);
-for(const[i,k]of[['uJoin','join'],['uScrub','scrub']])$(i).onchange=e=>{ui[k]=e.target.checked;pen.set(k,ui[k]);keepUi()};
+for(const[i,k]of[['uJoin','join'],['uScrub','scrub'],['uDbl','dbl']])$(i).onchange=e=>{ui[k]=e.target.checked;pen.set(k,ui[k]);keepUi()};
 $('uTap').onchange=e=>{ui.tap=e.target.checked;keepUi()};
 $('uSnd').onchange=e=>{ui.snd=sound.on=e.target.checked;keepUi();sound.play('join')};
 $('uHist').onchange=e=>{ui.hist=$('hist').className=e.target.value;keepUi()};
@@ -433,7 +436,7 @@ const ro=new ResizeObserver(()=>{if(!doc)return;if(tab==='pen')pen.size();else{c
 const raw=await store.open();
 meta={cur:raw?.meta?.cur??null,seen:Array.isArray(raw?.meta?.seen)?raw.meta.seen:[]};
 for(const k in ui)if(typeof raw?.meta?.ui?.[k]===typeof ui[k])ui[k]=raw.meta.ui[k];if(ui.dir!=='v')ui.dir='h';if(!['left','right','none'].includes(ui.hist))ui.hist='left';if(!['hold','auto','off'].includes(ui.fix))ui.fix='hold';if(!['1.6','2.6','4.6'].includes(ui.width))ui.width='2.6';if(!INKS[ui.pc]||ui.pc>=10)ui.pc=0;if(!INKS[ui.mc]||ui.mc<10)ui.mc=10;
-meta.ui=ui;for(const k of['join','scrub','fix'])pen.set(k,ui[k]);$('fix').value=ui.fix;$('hist').className=ui.hist;sound.on=ui.snd;seg('width',ui.width);swatches();arrange();
+meta.ui=ui;for(const k of['join','scrub','fix','dbl'])pen.set(k,ui[k]);$('fix').value=ui.fix;$('hist').className=ui.hist;sound.on=ui.snd;seg('width',ui.width);swatches();arrange();
 for(const t of Object.values(raw?.lib||{})){const k=cleanType(t);if(k?.id)lib[k.id]=k}
 /* 用意した部品：初めての物は足し、自分で直していない物は新しい内容に入れ替える */
 for(const p of PRESETS)if(!meta.seen.includes(p.id)||lib[p.id]&&!lib[p.id].own)lib[p.id]=cleanType(p);

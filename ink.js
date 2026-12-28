@@ -1,13 +1,10 @@
 /* 手書きの用紙：ペン、消しゴム、直線補正、近くの線へのつなぎ、ぐしゃぐしゃ消し、取り消し。
-   線は [x, y, 太さ] の点の並び。最初の点だけ4つ目に色の番号（INKS）を持つ。なければ0の黒。
-   画面の部品には触らず、変化は onChange、onFinger、onJoin で知らせる。 */
-/* 10番以上は蛍光ペン。下の層に描くので、上の文字は隠れず、重ね塗りしても濃くならない */
-export const INKS={0:['黒','#14202b'],1:['赤','#d3261b'],2:['青','#1c5fd4'],3:['緑','#168343'],4:['橙','#e27200'],
-  10:['黄','#ffdd00'],11:['ピンク','#ff4f9a'],12:['水色','#1fbcff'],13:['黄緑','#74db00'],14:['橙','#ff9100']};
-const hi=k=>k>=10,kind=s=>INKS[s[0][3]]?s[0][3]:0,tag=(s,k)=>{s[0]=[...s[0].slice(0,3),k];return s};
+   線の形と色の決まりは slide.js に書いてある。変化は onChange、onFinger、onJoin で知らせる。 */
+import {INKS,hi,kind,tag,D,onSeg,solid,away,pickLine,slide} from './slide.js';
+export {INKS};
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 export function createInk({canvas,paper,onChange,onFinger,onJoin}){
-let ink=[],ptool='pen',pw=2.6,fix='hold',finger=true,join=true,scrub=true,color=0,pen=null,stroke=null,penSeen=false,W=0,H=0;const pastInk=[],futureInk=[],touches=new Set();
+let ink=[],ptool='pen',pw=2.6,fix='hold',finger=true,join=true,scrub=true,dbl=true,dot=null,color=0,pen=null,stroke=null,penSeen=false,W=0,H=0;const pastInk=[],futureInk=[],touches=new Set();
 const cv=canvas,hv=document.createElement('canvas');hv.className='hl';cv.before(hv);
 const top=cv.getContext('2d'),low=hv.getContext('2d');let c=top;
 const use=k=>{c=hi(k)?low:top;c.strokeStyle=INKS[k][1];c.lineCap=c.lineJoin='round'};
@@ -19,7 +16,7 @@ function pt(e,r){const p=e.pointerType==='pen'&&e.pressure>0?.45+e.pressure*1.3:
 function near(s,x,y,R){for(let i=0;i<s.length;i++){const a=s[Math.max(0,i-1)],b=s[i],dx=b[0]-a[0],dy=b[1]-a[1],t=clamp(((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1),0,1);if(Math.hypot(a[0]+t*dx-x,a[1]+t*dy-y)<R)return true}return false}
 function wipe(e,r){const x=e.clientX-r.left,y=e.clientY-r.top,n=ink.filter(s=>!near(s,x,y,Math.max(12,s[0][2]/2)));if(n.length!==ink.length){ink=n;redraw()}}
 /* 直線補正：角のある線を見つけ、ほぼ水平、垂直な辺をそろえる。曲線なら null */
-const D=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]), ang=(a,b)=>Math.atan2(b[1]-a[1],b[0]-a[0]), bend=(a,b)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b)));
+const ang=(a,b)=>Math.atan2(b[1]-a[1],b[0]-a[0]), bend=(a,b)=>Math.abs(Math.atan2(Math.sin(a-b),Math.cos(a-b)));
 function axis(a,b,deg){const t=Math.tan(deg*Math.PI/180),x=Math.abs(b[0]-a[0]),y=Math.abs(b[1]-a[1]);return y<=x*t?'h':x<=y*t?'v':''}
 function straighten(s){
   const n=s.length;if(n<3)return null;
@@ -47,7 +44,6 @@ function straighten(s){
   v.closed=closed;return v}
 /* ---------- 近くの線へつなぐ ---------- */
 const JOIN=16;                                                       /* 端なら16 px、線の途中なら約13 pxまで（iPadで約3 mm） */
-function onSeg(a,b,p){const dx=b[0]-a[0],dy=b[1]-a[1],t=clamp(((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1),0,1);return[a[0]+t*dx,a[1]+t*dy]}
 const lines=()=>ink.filter(s=>!hi(kind(s)));                              /* 蛍光ペンにはつなげない */
 function closest(p){let best=null,d=JOIN;const L=lines();
   for(const s of L)for(const q of[s[0],s[s.length-1]]){const e=D(p,q);if(e<d){d=e;best=[q[0],q[1]]}}
@@ -98,7 +94,8 @@ function cutOut(area){
     const runs=[];let r=null;q.forEach((p,i)=>{if(m[i]){r=null;return}if(!r)runs.push(r=[]);r.push(p)});
     return runs.map(r=>r.filter((p,i)=>p[1]||i===0||i===r.length-1).map(p=>p[0])).filter(r=>r.slice(1).reduce((l,p,i)=>l+D(p,r[i]),0)>3).map(r=>tag(r,kind(s)))})}
 
-const solid=v=>v.flatMap((p,i)=>i&&i<v.length-1?[p,p]:[p]);
+/* ずらしている線に色を敷く */
+function glow(q){top.save();top.strokeStyle='#e2401b';top.lineCap=top.lineJoin='round';top.globalAlpha=.5;top.lineWidth=9;top.beginPath();q.forEach((p,i)=>i?top.lineTo(p[0],p[1]):top.moveTo(p[0],p[1]));top.stroke();top.restore()}
 const under=document.createElement('canvas');
 function show(s){c.save();c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,cv.width,cv.height);c.drawImage(under,0,0);c.restore();use(pen.k);for(let i=1;i<s.length;i++)piece(s,i);tail(s)}
 let still=0,rest=null;
@@ -114,10 +111,12 @@ cv.addEventListener('pointerdown',e=>{
   if(pen){if(e.pointerType!=='pen'||pen.type==='pen')return;clearTimeout(still);ink=pen.before;stroke=null;redraw()}
   try{cv.setPointerCapture(e.pointerId)}catch{}
   const r=cv.getBoundingClientRect();pen={id:e.pointerId,type:e.pointerType,t:performance.now(),k:color,r,before:ink,erase:ptool==='erase'||e.button===5};
+  if(ptool==='move'&&!pen.erase){stroke=null;const p=[e.clientX-r.left,e.clientY-r.top],g=pickLine(ink,p);pen.move=g?{...slide(ink,g),p}:{};if(g)glow(pen.move.at([0,0]).path);return}
   if(pen.erase)wipe(e,r);else{stroke=null;stroke=[pt(e,r)];pen.target=join&&!hi(pen.k)?closest(stroke[0]):null;pen.run=0;use(pen.k);tail(stroke);if(fix==='hold')wait(e)}
 });
 cv.addEventListener('pointermove',e=>{
   if(!pen||pen.id!==e.pointerId)return;
+  if(pen.move){const m=pen.move;if(!m.at)return;const d=[e.clientX-pen.r.left-m.p[0],e.clientY-pen.r.top-m.p[1]];if(!m.go&&Math.hypot(...d)<5)return;m.go=true;const n=m.at(d);ink=n.ink;redraw();glow(n.path);return}
   if(pen.line){const v=pen.line;if(v.closed||(!pen.adj&&Math.hypot(e.clientX-rest[0],e.clientY-rest[1])<8))return;pen.adj=true;
     const a=v.at(-2),b=[e.clientX-pen.r.left,e.clientY-pen.r.top,a[2]],x=axis(a,b,5);if(x==='h')b[1]=a[1];if(x==='v')b[0]=a[0];v[v.length-1]=b;if(join&&!hi(pen.k)){const was=v.hit;endJoin(v);if(v.hit&&!was)onJoin()}stroke=solid(v);show(stroke);return}
   if(!pen.erase&&fix==='hold'&&Math.hypot(e.clientX-rest[0],e.clientY-rest[1])>(e.pointerType==='pen'?4:7))wait(e);
@@ -129,7 +128,15 @@ cv.addEventListener('pointermove',e=>{
     pen.run+=D(p,l);if(pen.target&&!pen.joined&&pen.run>30){pen.joined=true;onJoin();stroke=warp(stroke,pen.target);redraw();for(let i=1;i<stroke.length;i++)piece(stroke,i)}}
   if(!pen.erase)tail(stroke);
 });
+/* 線のない所をペンで2回続けて突いたら「戻す」。文字の点や接続点と間違えないよう、近くに線があるときは数えない */
+function knock(){
+  const s=stroke,t=performance.now();if(!dbl||pen.type!=='pen'||!s||t-pen.t>260||s.some(p=>D(p,s[0])>5)||pen.line){dot=null;return false}
+  const p=s[0],was=dot;if(ink.some(q=>q!==was?.s&&away(q,p)<20)){dot=null;return false}
+  if(was&&pen.t-was.t<450&&D(was.p,p)<20&&ink.at(-1)===was.s){dot=null;stroke=pen=null;ink=pastInk.pop();futureInk.splice(0,Infinity,...was.future);redraw();if(pastInk.length)step(pastInk,futureInk);else onChange();return true}
+  dot={s:tag(s,pen.k),p,t,future:[...futureInk]};return false}
 const lift=e=>{if(!pen||pen.id!==e.pointerId)return;clearTimeout(still);
+  if(pen.move){if(e.type==='pointercancel')ink=pen.before;else if(ink!==pen.before){pastInk.push(pen.before);futureInk.length=0}dot=pen=null;redraw();onChange();return}
+  if(e.type!=='pointercancel'&&!pen.erase&&knock())return;
   if(stroke&&!pen.erase&&!pen.line&&e.type!=='pointercancel'&&isScrub(stroke)){const n=cutOut(stroke);
     if(n.length!==ink.length||n.some((s,i)=>s!==ink[i])){pastInk.push(pen.before,[...pen.before,tag(stroke,pen.k)]);futureInk.length=0;ink=n;stroke=null;pen=null;redraw();onChange();return}}
   if(stroke&&fix==='auto'&&!pen.erase&&!pen.line){const v=fit(stroke);if(v){pen.raw=stroke;pen.line=v;stroke=solid(v);if(v.hit)onJoin()}}
@@ -145,7 +152,7 @@ return{
   size:sizeInk,
   get data(){return ink},
   load(a){clearTimeout(still);pen=null;stroke=null;pastInk.length=futureInk.length=0;ink=a;redraw()},
-  set(k,v){if(k==='ptool')ptool=v;if(k==='width')pw=+v;if(k==='color')color=INKS[v]?+v:0;if(k==='fix')fix=v;if(k==='join')join=v;if(k==='scrub')scrub=v},
+  set(k,v){if(k==='ptool')ptool=v;if(k==='width')pw=+v;if(k==='color')color=INKS[v]?+v:0;if(k==='fix')fix=v;if(k==='join')join=v;if(k==='scrub')scrub=v;if(k==='dbl')dbl=v},
   setFinger,
   clear(){if(!ink.length)return;pastInk.push(ink);futureInk.length=0;ink=[];redraw();onChange()},
   undo(){step(pastInk,futureInk)},redo(){step(futureInk,pastInk)},

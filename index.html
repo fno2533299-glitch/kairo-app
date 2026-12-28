@@ -76,7 +76,7 @@
 <section id="pen" hidden>
   <div class="bar flat">
     <div class="seg" id="ptool">
-      <button data-v="pen" aria-pressed="true">ペン</button><button data-v="mark" aria-pressed="false">蛍光ペン</button><button data-v="erase" aria-pressed="false">消しゴム</button>
+      <button data-v="pen" aria-pressed="true">ペン</button><button data-v="mark" aria-pressed="false" aria-label="蛍光ペン">蛍光</button><button data-v="erase" aria-pressed="false" aria-label="消しゴム">消す</button><button data-v="move" aria-pressed="false">ずらす</button>
     </div>
     <span class="sw" id="col" role="group" aria-label="色"></span>
     <div class="seg" id="width" role="group" aria-label="太さ">
@@ -141,9 +141,11 @@
     <label class="wide">表と裏の並べ方<select id="uLay"><option value="h0">左に表、右に裏</option><option value="h1">左に裏、右に表</option><option value="v0">上に表、下に裏</option><option value="v1">上に裏、下に表</option></select></label>
     <label class="wide ck"><input id="uMap" type="checkbox">拡大したとき、全体の小窓を出す</label>
     <label class="wide ck"><input id="uTap" type="checkbox">2本指でトンと触れると戻す、3本指ならやり直す</label>
+    <p class="wide" id="tapNote" hidden></p>
     <label class="wide ck"><input id="uSnd" type="checkbox">効果音を鳴らす</label>
     <h3 class="wide">手書き</h3>
     <label class="wide">用紙の上の「戻す」<select id="uHist"><option value="left">左下に置く</option><option value="right">右下に置く</option><option value="none">置かない</option></select></label>
+    <label class="wide ck"><input id="uDbl" type="checkbox">線のない所を、ペンで2回トントンと突くと戻す</label>
     <label class="wide ck"><input id="uFinger" type="checkbox">指でも描く</label>
     <label class="wide ck"><input id="uJoin" type="checkbox">近くの線につなげる</label>
     <label class="wide ck"><input id="uScrub" type="checkbox">ぐしゃぐしゃに書いた所を消す</label>
