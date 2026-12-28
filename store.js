@@ -1,6 +1,7 @@
 /* 保存：このブラウザの中（IndexedDB）に、回路ごとと部品箱を分けて置く。 */
 import {cleanType} from './parts.js';
 import {cleanWire} from './wires.js';
+import {clean as cleanSch} from './sch.js';
 let db=null;
 const req=r=>new Promise((ok,ng)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(r.error)});
 export async function open(){
@@ -35,12 +36,12 @@ export function cleanBlock(b,lib){if(!b||typeof b!=='object')return null;const n
 export function cleanDoc(d,lib){
   if(!d||typeof d!=='object')return null;const board=cleanBoard(d.board),parts=cleanParts(d.parts,lib),wires=cleanWires(d.wires,(x,y)=>hasHole(board,x,y));
   return{id:String(d.id||uid()).slice(0,60),name:String(d.name||'名前のない回路').slice(0,60),board,time:int(d.time,0,9e15,Date.now()),
-    parts,wires,groups:cleanGroups(d.groups,[...parts,...wires]),
+    parts,wires,groups:cleanGroups(d.groups,[...parts,...wires]),sch:cleanSch(d.sch,lib,uid),
     ink:(Array.isArray(d.ink)?d.ink:[]).filter(s=>Array.isArray(s)&&s.length&&s.every(q=>Array.isArray(q)&&q.length>2&&q.every(Number.isFinite)))};
 }
 /* 書き出すファイルの中身。使っている部品の形も一緒に入れる。 */
-export function pack(docs,lib,blocks,all){const use=new Set(docs.flatMap(d=>d.parts.map(p=>p.t)));
-  return JSON.stringify({app:'kairo',version:3,circuits:docs.map(d=>({...d,ink:d.ink.map(s=>s.map(q=>q.map(v=>Math.round(v*10)/10)))})),parts:Object.values(lib).filter(t=>all||use.has(t.id)),blocks:all?Object.values(blocks):[]})}
+export function pack(docs,lib,blocks,all){const use=new Set(docs.flatMap(d=>[...d.parts,...d.sch.parts].map(p=>p.t)));
+  return JSON.stringify({app:'kairo',version:4,circuits:docs.map(d=>({...d,ink:d.ink.map(s=>s.map(q=>q.map(v=>Math.round(v*10)/10)))})),parts:Object.values(lib).filter(t=>all||use.has(t.id)),blocks:all?Object.values(blocks):[]})}
 /* 読み込み。同じ物は飛ばし、同じ番号で中身が違う物は別の物として足す。 */
 export function unpack(text,docs,lib,blocks){
   const f=JSON.parse(text);if(f?.app!=='kairo'||!Array.isArray(f.circuits))throw new Error('format');
@@ -50,8 +51,8 @@ export function unpack(text,docs,lib,blocks){
     if(L[old]&&JSON.stringify({...cleanType(L[old]),own:0})!==JSON.stringify({...t,own:0})){t.id='u-'+uid();t.name=(t.name+'（読み込み）').slice(0,60);t.own=true}
     else if(L[old]){map[old]=old;continue}
     map[old]=t.id;L[t.id]=t;types.push(t)}
-  for(const raw of f.circuits){const d=cleanDoc({...raw,parts:re(raw?.parts)},L);if(!d)continue;
-    const o=docs[d.id];if(o){if(JSON.stringify([o.name,o.board,o.parts,o.wires,o.groups,o.ink.length])===JSON.stringify([d.name,d.board,d.parts,d.wires,d.groups,d.ink.length])){same++;continue}d.id=uid();d.name=(d.name+'（読み込み）').slice(0,60)}
+  for(const raw of f.circuits){const d=cleanDoc({...raw,parts:re(raw?.parts),sch:{...raw?.sch,parts:re(raw?.sch?.parts)}},L);if(!d)continue;
+    const o=docs[d.id];if(o){if(JSON.stringify([o.name,o.board,o.parts,o.wires,o.groups,o.sch,o.ink.length])===JSON.stringify([d.name,d.board,d.parts,d.wires,d.groups,d.sch,d.ink.length])){same++;continue}d.id=uid();d.name=(d.name+'（読み込み）').slice(0,60)}
     out.push(d)}
   for(const raw of Array.isArray(f.blocks)?f.blocks:[]){const b=cleanBlock({...raw,parts:re(raw?.parts)},L);if(!b)continue;const o=blocks[b.id],z=v=>JSON.stringify([v.name,v.parts.map(({k,...p})=>p),v.wires.map(({k,...w})=>w)]);if(o){if(z(o)===z(b))continue;b.id=uid()}blk.push(b)}
   return{types,docs:out,blocks:blk,same};

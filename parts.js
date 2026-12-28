@@ -19,7 +19,12 @@ export const PRESETS=[
  {id:'p-11eqs04',name:'ショットキーダイオード',model:'11EQS04',pre:'D',color:'黒',show:'name',mark:'band',tpl:{k:'axial',n:2,gap:3},pins:mk(row(2,3),['A','K']),span:{min:2,max:12},body:{shape:'rect',w:3,h:2.7,dx:0,dy:0},note:'帯のある側がK（カソード）です。本体の大きさは販売店の情報による目安です。'},
  res('p-r10','10 Ω'),res('p-r150','150 Ω'),res('p-r1k5','1.5 kΩ'),res('p-r10k','10 kΩ'),
  {id:'p-tb2',name:'端子台 2ピン',model:'WJEK254-2.54-02P-140-00A',pre:'TB',color:'緑',show:'no',mark:'entry',tpl:{k:'sip',n:2,gap:1},pins:mk(row(2)),body:{shape:'rect',w:5.54,h:6.2,dx:0,dy:0},note:'大きさは商品ページで確認しました。足に対する本体の前後位置は目安です。'},
- {id:'p-ph4',name:'ピンヘッダ 4ピン',model:'PH-1x40SGを4本分に折る',pre:'CN',color:'黒',show:'no',mark:'none',tpl:{k:'sip',n:4,gap:1},pins:mk(row(4)),body:{shape:'rect',w:10.16,h:2.5,dx:0,dy:0},note:'大きさは、同じ種類の2ピンの商品ページから計算しました。'}];
+ {id:'p-ph4',name:'ピンヘッダ 4ピン',model:'PH-1x40SGを4本分に折る',pre:'CN',color:'黒',show:'no',mark:'none',tpl:{k:'sip',n:4,gap:1},pins:mk(row(4)),body:{shape:'rect',w:10.16,h:2.5,dx:0,dy:0},note:'大きさは、同じ種類の2ピンの商品ページから計算しました。'},
+ /* 基板の外の部品：製作用回路図だけに置く */
+ {id:'x-psu',name:'電源',model:'基板の外の部品',pre:'V',color:'灰',show:'name',mark:'none',tpl:{k:'sip',n:2,gap:3},pins:mk(row(2,3),['＋','−']),body:{shape:'rect',w:15,h:9,dx:0,dy:-2},out:true,note:''},
+ {id:'x-motor',name:'モータ',model:'基板の外の部品',pre:'M',color:'灰',show:'no',mark:'none',tpl:{k:'sip',n:2,gap:3},pins:mk(row(2,3)),body:{shape:'round',w:15,h:15,dx:0,dy:-3},out:true,note:''},
+ {id:'x-load',name:'負荷',model:'基板の外の部品',pre:'Z',color:'灰',show:'no',mark:'none',tpl:{k:'sip',n:2,gap:3},pins:mk(row(2,3)),body:{shape:'rect',w:15,h:7,dx:0,dy:0},out:true,note:''},
+ {id:'x-sig',name:'信号',model:'基板の外の部品',pre:'SG',color:'灰',show:'no',mark:'none',tpl:{k:'sip',n:2,gap:3},pins:mk(row(2,3),['信号','GND']),body:{shape:'rect',w:15,h:9,dx:0,dy:-2},out:true,note:''}];
 
 /* 最初から入っているブロック。0.1 µFはTLP250HのVCC（8番）とGND（5番）のすぐ横に置く */
 export const BLOCKS=[{id:'b-tlp250h-c',name:'TLP250H と 0.1 µF',
@@ -81,5 +86,5 @@ export function cleanType(t){
   const span=t.span&&pins.length===2&&pins[0].x===0&&pins[1].y===0&&pins[1].x>0?{min:num(t.span.min,1,12,2),max:num(t.span.max,2,30,12)}:undefined,b=t.body||{};
   return{id:str(t.id,60),name:str(t.name,60)||'名前なし',model:str(t.model,60),pre:str(t.pre,4)||'X',color:COLORS[t.color]?t.color:'灰',show:t.show==='name'?'name':'no',mark:MARKS[t.mark]?t.mark:'none',
     tpl:t.tpl&&['dip','sip','axial'].includes(t.tpl.k)?{k:t.tpl.k,n:num(t.tpl.n,1,80,2),gap:num(t.tpl.gap,1,30,1)}:{k:'free'},pins,...(span?{span}:{}),
-    body:{shape:b.shape==='round'?'round':'rect',w:num(b.w,.5,150,5),h:num(b.h,.5,150,5),dx:num(b.dx,-60,60,0),dy:num(b.dy,-60,60,0)},note:str(t.note,300),...(t.own?{own:true}:{})};
+    body:{shape:b.shape==='round'?'round':'rect',w:num(b.w,.5,150,5),h:num(b.h,.5,150,5),dx:num(b.dx,-60,60,0),dy:num(b.dy,-60,60,0)},note:str(t.note,300),...(t.own?{own:true}:{}),...(t.out?{out:true}:{})};
 }

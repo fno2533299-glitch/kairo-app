@@ -43,15 +43,23 @@ svg text{font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;tex
 #map{position:absolute;left:8px;bottom:8px;z-index:2;width:172px;padding:5px;background:var(--bar);border-radius:10px;touch-action:none;box-shadow:0 1px 6px #0005}
 #map svg{display:block;width:100%}
 #map .mv{fill:#ffffff38;stroke:var(--hot);stroke-width:2.5;vector-effect:non-scaling-stroke}
-#tip{position:absolute;z-index:3;transform:translate(-50%,-100%);background:var(--hot);color:var(--hotink);border-radius:12px;padding:6px 14px;font-size:26px;font-weight:700;line-height:1.2;pointer-events:none;white-space:nowrap;text-align:center}
-#tip small{display:block;font-size:14px;font-weight:400}
-#foot{height:60px;flex-wrap:nowrap}
-#msg{flex:0 1 auto;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
-#msg:empty{display:none}
+#sheet{flex:1;position:relative;overflow:hidden;touch-action:none;background-color:#fff;background-image:linear-gradient(#e3ebf0 1px,transparent 1px),linear-gradient(90deg,#e3ebf0 1px,transparent 1px)}
+#sheet svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+#sNote{width:170px}#sTag{width:120px}
+.tog[aria-pressed=true],.tog [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bar)}
+.grp{flex:none;display:flex;align-items:center;gap:8px}
+#chk.bad{border-color:var(--hot);color:var(--hot);font-weight:700}
+#kList button{display:block;width:100%;height:auto;min-height:52px;padding:10px 14px;margin-bottom:8px;text-align:left;white-space:normal;line-height:1.45}
+#kList h3{margin-top:16px}
+.tip{position:absolute;z-index:3;transform:translate(-50%,-100%);background:var(--hot);color:var(--hotink);border-radius:12px;padding:6px 14px;font-size:26px;font-weight:700;line-height:1.2;pointer-events:none;white-space:nowrap;text-align:center}
+.tip small{display:block;font-size:14px;font-weight:400}
+.foot{height:60px;flex-wrap:nowrap}
+.msg{flex:0 1 auto;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
+.msg:empty{display:none}
 #one,#wbar,#lap{flex:none}
 #one,#wbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-#ref{width:84px;text-align:center;font-weight:700}
-#wcol,#col,#spans{display:flex;align-items:center;gap:6px}
+#ref,.ref{width:84px;text-align:center;font-weight:700}
+#wcol,#col,#sCol,#spans{display:flex;align-items:center;gap:6px}
 #blk{width:190px}
 .sw button{width:44px;padding:0;border-width:3px;background:var(--c);border-color:var(--line)}
 .sw [aria-pressed=true]{border-color:var(--hot);outline:2px solid var(--hot)}
@@ -106,6 +114,6 @@ h3{font-size:16px;margin:8px 0 6px}
 #cList small{color:var(--sub);font-size:14px;flex:none}
 .pick{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:14px;margin-bottom:12px}
 .pick input{height:auto;padding:10px}
-@media(max-width:1000px){#foot{height:112px;flex-wrap:wrap;align-content:center}#one,#wbar{flex:0 1 auto}}
-@media(max-width:700px){#foot{height:auto;min-height:112px}.panes{flex-direction:column}.bar{padding:6px 16px;gap:6px}button{padding:0 10px}.name{max-width:180px}.two{grid-template-columns:minmax(0,1fr)}.two>:first-child{position:static}dialog{height:calc(100% - 24px)}}
+@media(max-width:1000px){.foot{height:112px;flex-wrap:wrap;align-content:center}#one,#wbar{flex:0 1 auto}}
+@media(max-width:700px){.foot{height:auto;min-height:112px}.grp{flex:0 1 auto;flex-wrap:wrap}.panes{flex-direction:column}.bar{padding:6px 16px;gap:6px}button{padding:0 10px}.name{max-width:180px}.two{grid-template-columns:minmax(0,1fr)}.two>:first-child{position:static}dialog{height:calc(100% - 24px)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

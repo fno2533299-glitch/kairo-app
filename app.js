@@ -3,13 +3,16 @@ import {KINDS,WCOL,cells,route,length,dist,drawWire,nets,overlaps} from './wires
 import * as store from './store.js';
 import {createInk,INKS} from './ink.js';
 import {createSound} from './sound.js';
-const VERSION='3.3.0';                                              /* 更新したら sw.js の V も同じにする */
+import {createSheet} from './sheet.js';
+import {sync,empty as emptySch} from './sch.js';
+import {check,KIND} from './check.js';
+const VERSION='4.0.0';                                              /* 更新したら sw.js の V も同じにする */
 const $=i=>document.getElementById(i),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 
 /* ---------- データ ---------- */
-/* S = 戻す対象：{board, parts, wires, groups:{ブロックの番号: 名前}}。部品と線の g が同じ物は1つのブロック */
-let lib={},blocks={},docs={},doc=null,S=null,meta={cur:null,seen:[]},ui={dir:'h',swap:false,map:true,join:true,scrub:true,fix:'hold',width:'2.6',pc:0,mc:10,hist:'left',tap:true,snd:true,dbl:true};
-let tab='board',tool='move',view='both',flip=false,sel=new Set(),pick=null,zoomed=false,wk='bare',wc='赤',draft=null,marquee=null,laps=[],lapAt=-1;
+/* S = 戻す対象：{board, parts, wires, groups:{ブロックの番号: 名前}, sch:製作用回路図}。部品と線の g が同じ物は1つのブロック */
+let lib={},blocks={},docs={},doc=null,S=null,meta={cur:null,seen:[]},ui={dir:'h',swap:false,map:true,join:true,scrub:true,fix:'hold',width:'2.6',pc:0,mc:10,hist:'left',tap:true,snd:true,dbl:true,rat:true};
+let tab='board',tool='move',view='both',flip=false,sel=new Set(),pick=null,zoomed=false,wk='bare',wc='赤',draft=null,marquee=null,laps=[],lapAt=-1,spot=[];
 const V={s:20,cx:12.5,cy:7.5},past=[],future=[],snap=()=>JSON.stringify(S);
 const sound=createSound(),keepUi=()=>{meta.ui=ui;touch('meta')};
 const T=p=>lib[p.t],fpins=p=>feet(T(p),p),pbox=p=>box(T(p),p),pdims=p=>dims(T(p),p);
@@ -46,7 +49,10 @@ function seat(ps,ws,dx,dy,free){
       if(strict&&bx.some(a=>others.some(b=>gapTo([a[0]+x,a[1]+y,a[2]+x,a[3]+y],b)<.5)))continue;bd=d;best=[x,y]}
     if(best){for(const p of ps){p.x+=best[0];p.y+=best[1]}for(const w of ws)w.pts=w.pts.map(q=>[q[0]+best[0],q[1]+best[1]]);return true}}
   return false}
-function settle(){S.parts=S.parts.filter(p=>T(p)&&(good(p)||seat([p],[],0,0)));S.wires=S.wires.filter(goodW);S.groups=store.cleanGroups(S.groups,[...S.parts,...S.wires])}
+function settle(){S.parts=S.parts.filter(p=>T(p)&&(good(p)||seat([p],[],0,0)));S.wires=S.wires.filter(goodW);S.groups=store.cleanGroups(S.groups,[...S.parts,...S.wires]);S.sch.parts=S.sch.parts.filter(T);sync(S.sch,T)}
+/* 確認の結果。中身が変わったときだけ計算し直す */
+let found=null,foundFor='';
+function review(){const k=snap()+Object.keys(lib).length;if(k!==foundFor){foundFor=k;found=check(S,T)}return found}
 
 /* ---------- 描画 ---------- */
 const panes=[...document.querySelectorAll('.pane')].map(el=>({el,back:el.dataset.side==='back',w:el.querySelector('.w'),base:el.querySelector('.base'),parts:el.querySelector('.parts'),mark:el.querySelector('.mark')}));
@@ -72,7 +78,7 @@ function place(){for(const P of panes){const w=P.el.clientWidth,h=P.el.clientHei
 function fit(){const P=panes.find(p=>p.el.clientWidth);if(!P)return;
   V.s=clamp(Math.min(P.el.clientWidth/(B().cols+2.4),(P.el.clientHeight-64)/(B().rows+2)),4,90);V.cx=B().cols/2-.3;V.cy=B().rows/2-30/V.s;zoomed=false;place()}
 /* 全体の小窓：拡大して基板の一部だけが見えているときに出す */
-let mapOn=false;
+let mapOn=false,warn='';
 function mapView(){
   const P=panes.find(p=>p.el.clientWidth);if(!P||!S)return;const w=P.el.clientWidth/V.s,h=P.el.clientHeight/V.s,b=B(),on=ui.map&&(w<b.cols-.5||h<b.rows-.5);
   $('map').hidden=!on;if(on&&!mapOn){mapOn=true;drawMap()}mapOn=on;if(!on)return;
@@ -90,6 +96,8 @@ const footAt=(x,y)=>{for(const p of [...S.parts].reverse())for(const f of fpins(
 const fname=f=>f.name?`${f.no}番 ${f.name}`:`${f.no}番`;
 const netHoles=()=>pick?nets(S.wires)(pick.x,pick.y):[];
 function draw(){
+  const b=act||draft?null:review();if(b){$('chk').textContent=b.bad?`確認 ${b.bad}`:'確認';$('chk').classList.toggle('bad',b.list.some(i=>i.kind==='short'||i.kind==='extra'))}
+  if(tab==='sch'){sheet.draw();buttons();return}
   for(const k of sel)if(!S.parts.some(p=>p.k===k)&&!S.wires.some(w=>w.k===k))sel.delete(k);
   drawBase();laps=overlaps(S.parts,T);
   const ring=(x,y,r,w,o='')=>`<circle cx="${at(x)}" cy="${at(y)}" r="${r}" fill="none" stroke="var(--hot)" stroke-width="${w}" ${o}/>`,net=tool==='pick'?netHoles():[];
@@ -98,7 +106,8 @@ function draw(){
     const bodies=S.parts.map(p=>partSVG(T(p),p,{back:P.back,flip,on:sel.has(p.k),dark:dark()})).join('');
     P.parts.innerHTML=P.back?W(w=>w.kind!=='jump')+D+W(w=>w.kind==='jump')+bodies:bodies+W(w=>w.kind==='jump')+D;
     P.mark.innerHTML=laps.map(l=>`<rect x="${at(l.r[0])}" y="${at(l.r[1])}" width="${(l.r[2]-l.r[0])*U}" height="${(l.r[3]-l.r[1])*U}" fill="#ff2d16" fill-opacity=".6" stroke="#fff" stroke-width=".8"/>`).join('')+
-      net.map(q=>ring(q[0],q[1],5.6,1.8)).join('')+(pick&&tool==='pick'?ring(pick.x,pick.y,7,2.6):'')+(draft?ring(...draft.pts[0],6.4,2)+ring(...draft.pts.at(-1),6.4,2):'')+
+      (ui.rat&&found?found.links.map(([a,b])=>`<path d="M${at(a[0])} ${at(a[1])}L${at(b[0])} ${at(b[1])}" stroke="#fff" stroke-width="2.6" opacity=".8"/><path d="M${at(a[0])} ${at(a[1])}L${at(b[0])} ${at(b[1])}" stroke="#c21fb0" stroke-width="1.4" stroke-dasharray="4 2.5"/>`).join(''):'')+
+      spot.map(q=>ring(q[0],q[1],6.4,1.7)).join('')+net.map(q=>ring(q[0],q[1],5.6,1.8)).join('')+(pick&&tool==='pick'?ring(pick.x,pick.y,7,2.6):'')+(draft?ring(...draft.pts[0],6.4,2)+ring(...draft.pts.at(-1),6.4,2):'')+
       (marquee?`<rect x="${at(Math.min(marquee[0],marquee[2]))}" y="${at(Math.min(marquee[1],marquee[3]))}" width="${Math.abs(marquee[2]-marquee[0])*U}" height="${Math.abs(marquee[3]-marquee[1])*U}" fill="var(--hot)" fill-opacity=".14" stroke="var(--hot)" stroke-width="1.6" stroke-dasharray="5 3"/>`:'');
   }
   drawMap();bar();buttons();
@@ -119,6 +128,7 @@ function bar(){
   else if(pick){const f=footAt(pick.x,pick.y),o=netHoles().map(q=>footAt(q[0],q[1])).filter(q=>q&&!(q.x===pick.x&&q.y===pick.y));
     m=(f?`${f.part.ref}の${fname(f)}`:'穴')+`（横${pick.x+1} 縦${pick.y+1}）`+(o.length?` つながっている足：${o.map(q=>`${q.part.ref}の${fname(q)}`).join('、')}`:' つながっている足はありません')}
   else m='足か穴に触れると、配線でつながっている所を全部示します';
+  if(warn){m=warn;$('wbar').hidden=true}
   $('msg').textContent=m;
 }
 function buttons(){const P=tab==='pen';$('undo').disabled=$('undo2').disabled=!(P?pen.canUndo:past.length);$('redo').disabled=$('redo2').disabled=!(P?pen.canRedo:future.length)}
@@ -166,7 +176,7 @@ for(const P of panes){
     ptr.set(e.pointerId,e);
     if(ptr.size===2){drop();pinch={P,m:mid()};later();return}
     if(ptr.size>2)return;
-    const b=toBoard(P,e);act={P,id:e.pointerId,b,x:e.clientX,y:e.clientY,pen:e.pointerType==='pen',before:snap(),was:new Set(sel),laps:laps.length};
+    spot=[];warn='';const b=toBoard(P,e);act={P,id:e.pointerId,b,x:e.clientX,y:e.clientY,pen:e.pointerType==='pen',before:snap(),was:new Set(sel),laps:laps.length};
     if(tool==='pick'){pick=choose(b);tip(e,pick)}
     else if(tool==='wire'){const q=choose(b);if(q){draft={k:'draft',kind:wk,color:wc,pts:[[q.x,q.y],[q.x,q.y]]};tip(e,q)}}
     else{const k=hit(b,(e.pointerType==='touch'?16:6)/V.s,P);act.cx=V.cx;act.cy=V.cy;
@@ -191,7 +201,7 @@ for(const P of panes){
     if(!act||act.id!==e.pointerId)return;
     if(e.type==='pointercancel')drop();
     else{
-      if(tool==='wire'&&draft){const{kind,color,pts}=draft,a=pts[0],z=pts.at(-1);if(a[0]!==z[0]||a[1]!==z[1]){const b=snap(),both=live(a)&&live(z);S.wires.push({k:store.uid(),kind,pts,...(kind==='bare'?{}:{color})});commit(b);sound.play(both?'join':'put')}}
+      if(tool==='wire'&&draft){const{kind,color,pts}=draft,a=pts[0],z=pts.at(-1);if(a[0]!==z[0]||a[1]!==z[1]){const b=snap(),both=live(a)&&live(z),wrong=()=>review().list.filter(i=>i.kind==='short'||i.kind==='extra'),was=wrong().length;S.wires.push({k:store.uid(),kind,pts,...(kind==='bare'?{}:{color})});commit(b);const bad=wrong();sound.play(bad.length>was?'lap':both?'join':'put');if(bad.length>was)warn=bad[0].text}}
       else if(act.drag){if(act.moved){if(act.before!==snap())thud(act.laps);commit(act.before)}else if(tool==='multi'&&act.had)for(const q of whole(act.k))sel.delete(q);else if(tool==='move'&&act.had&&sel.size>whole(act.k).length)sel=new Set(whole(act.k))}
       else if(marquee){const[a,b,c,d]=marquee,x0=Math.min(a,c),x1=Math.max(a,c),y0=Math.min(b,d),y1=Math.max(b,d),inn=(x,y)=>x>=x0&&x<=x1&&y>=y0&&y<=y1;
         for(const p of S.parts)if(fpins(p).every(f=>inn(f.x,f.y)))for(const q of whole(p.k))sel.add(q);
@@ -218,14 +228,18 @@ $('rot').onclick=()=>edit(rotate);
 $('del').onclick=()=>edit(()=>{S.parts=S.parts.filter(p=>!sel.has(p.k));S.wires=S.wires.filter(w=>!sel.has(w.k));sel=new Set()});
 const span=n=>edit(()=>{const p=only(),o={...p},t=T(p);p.s=clamp(p.s+n,t.span.min,t.span.max);if(!good(p)&&!seat([p],[],0,0))Object.assign(p,o)});
 $('shorter').onclick=()=>span(-1);$('longer').onclick=()=>span(1);
-$('ref').onchange=e=>{const v=e.target.value.trim().slice(0,8),p=only();if(p&&v)edit(()=>{p.ref=v});else if(p)e.target.value=p.ref};
-const nextRef=(pre,also=[])=>{const u=new Set([...S.parts,...also].map(p=>p.ref));let i=1;while(u.has(pre+i))i++;return pre+i};
+/* 記号は、基板と回路図の同じ部品で一緒に変える */
+function rename(k,v){edit(()=>{for(const p of[...S.parts,...S.sch.parts])if(p.k===k)p.ref=v})}
+$('ref').onchange=e=>{const v=e.target.value.trim().slice(0,8),p=only();if(p&&v)rename(p.k,v);else if(p)e.target.value=p.ref};
+const nextRef=(pre,also=[])=>{const u=new Set([...S.parts,...S.sch.parts,...also].map(p=>p.ref));let i=1;while(u.has(pre+i))i++;return pre+i};
 const nogo=()=>{$('msg').textContent='入る場所がありません。設定で基板を確かめてください'};
 /* 部品と線の組を置く。記号は空いている番号に付け直す */
 function put(ps,ws,dx,dy,name){
   const g=name?store.uid():null,P=[];for(const p of ps){const{g:_,...q}=structuredClone(p);P.push({...q,k:store.uid(),ref:nextRef(T(p).pre,P),...(g?{g}:{})})}
   const W=ws.map(w=>{const{g:_,...q}=structuredClone(w);return{...q,k:store.uid(),...(g?{g}:{})}});if(tool!=='move'&&tool!=='multi')seg('tool','move');let ok=false;const had=laps.length;
   edit(()=>{ok=seat(P,W,dx,dy,true);if(ok){S.parts.push(...P);S.wires.push(...W);if(g)S.groups[g]=name;sel=new Set([...P,...W].map(i=>i.k))}});if(ok)thud(had);else nogo();return ok}
+/* 回路図の部品を基板へ。同じ部品として扱うため、番号と記号を引き継ぐ */
+function bring(a){let n=0;const had=laps.length;edit(()=>{for(const q of a){const p={k:q.k,ref:q.ref,t:q.t,x:0,y:0,r:0,...(T(q).span?{s:T(q).pins[1].x}:{})},[w,h]=pdims(p);if(seat([p],[],Math.round(V.cx-.5-w/2),Math.round(V.cy-.5-h/2),true)){S.parts.push(p);n++;sel=new Set([p.k])}}if(a.length>1)sel=new Set()});if(n)thud(had);if(n<a.length)nogo()}
 function add(t){const p={ref:'',t:t.id,x:0,y:0,r:0,...(t.span?{s:t.pins[1].x}:{})},[w,h]=pdims(p);return put([p],[],Math.round(V.cx-.5-w/2),Math.round(V.cy-.5-h/2))}
 function addBlock(b){const X=b.parts.flatMap(p=>fpins(p)),w=Math.max(...X.map(f=>f.x)),h=Math.max(...X.map(f=>f.y));return put(b.parts,b.wires,Math.round(V.cx-.5-w/2),Math.round(V.cy-.5-h/2),b.name)}
 $('dup').onclick=()=>{const g=(sp()[0]||sw()[0])?.g,all=[...sp(),...sw()];put(sp(),sw(),2,2,g&&all.every(i=>i.g===g)?S.groups[g]:null)};
@@ -246,10 +260,11 @@ function arrange(save){$('panes').classList.toggle('v',ui.dir==='v');$('panes').
 $('swap').onclick=()=>{ui.swap=!ui.swap;arrange(true);if(view!=='both')seg('view','both')};
 /* 引く線の面が隠れていたら、両方を出す */
 function needSide(){if(S&&tool==='wire'&&(wk==='jump'?view==='back':view==='front'))seg('view','both')}
+const sheet=createSheet({S:()=>S,T,snap,commit,restore(j){S=JSON.parse(j)},draw,uid:store.uid,play:k=>sound.play(k),rename,openParts:()=>$('place').click()});
 function seg(id,v){for(const b of $(id).children)b.setAttribute('aria-pressed',b.dataset.v===v);set[id](v)}
 const set={
-  tabs(v){tab=v;$('board').hidden=v!=='board';$('pen').hidden=v!=='pen';if(v==='pen')pen.size();else zoomed?place():fit();draw()},
-  tool(v){tool=v;pick=null;if(v==='wire'||v==='pick')sel=new Set();if(v==='wire')needSide();draw()},
+  tabs(v){tab=v;for(const t of['sch','board','pen'])$(t).hidden=v!==t;if(v==='pen')pen.size();else if(v==='sch')sheet.size();else zoomed?place():fit();draw()},
+  tool(v){tool=v;pick=null;warn='';if(v==='wire'||v==='pick')sel=new Set();if(v==='wire')needSide();draw()},
   wkind(v){wk=v;$('wcol').hidden=v==='bare';needSide();if(S)draw()},
   wcol(v){wc=v},
   face(v){flip=v==='real';$('backname').textContent=flip?'裏（裏返した実物）':'裏（表から透かした図）';draw();place()},
@@ -270,7 +285,7 @@ $('fix').onchange=e=>{ui.fix=e.target.value;pen.set('fix',ui.fix);keepUi()};
 $('clear').onclick=()=>pen.clear();
 
 /* ---------- 戻す、やり直す、キー ---------- */
-function step(from,to){if(!from.length||act)return;to.push(snap());S=JSON.parse(from.pop());settle();pick=null;draft=marquee=null;const k=baseKey;draw();docChanged();if(k!==baseKey)fit()}
+function step(from,to){if(!from.length||act)return;to.push(snap());S=JSON.parse(from.pop());warn='';spot=[];settle();pick=null;draft=marquee=null;const k=baseKey;draw();docChanged();if(k!==baseKey)fit()}
 const undo=()=>tab==='pen'?pen.undo():step(past,future),redo=()=>tab==='pen'?pen.redo():step(future,past);
 $('undo').onclick=$('undo2').onclick=undo;$('redo').onclick=$('redo2').onclick=redo;
 /* 2本指でトンと触れたら戻す、3本指ならやり直す。動かしたとき、長いとき、ペンの直後は数えない。
@@ -286,11 +301,12 @@ function taps(el,start,done){
     $('tapNote').hidden=false;$('tapNote').textContent=`前回の判定：${n}本、${Math.round(ms)}ミリ秒、動き${Math.round(go)}、幅${Math.round(big)}。${why?`数えなかった（${why}）`:'受け付けた'}`;
     if(!why&&ui.tap){done();n===2?undo():redo()}})}
 taps($('paper'),()=>{},()=>{});
+{let v=null;taps($('sheet'),()=>{v={...sheet.V,z:sheet.zoomed}},()=>{const{z,...q}=v;Object.assign(sheet.V,q);sheet.zoomed=z;sheet.place()})}
 {let v=null;taps($('panes'),()=>{v={...V,z:zoomed}},()=>{const{z,...q}=v;Object.assign(V,q);zoomed=z;place()})}
 addEventListener('keydown',e=>{
   if(e.target.closest?.('input,select,dialog'))return;
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo();return}
-  if(tab!=='board'||!sel.size)return;const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+  if(tab==='sch'){sheet.key(e);return}if(tab!=='board'||!sel.size)return;const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
   if(d){e.preventDefault();edit(()=>shift(grab(),d[0],d[1]))}
   else if(e.key==='r')edit(rotate);else if(e.key==='Delete'||e.key==='Backspace')$('del').click();
 });
@@ -300,15 +316,27 @@ for(const d of document.querySelectorAll('dialog'))d.addEventListener('click',e=
 let yes=null;function ask(text,label,f){$('askT').textContent=text;$('askY').textContent=label;yes=f;$('dAsk').showModal()}
 $('askY').onclick=()=>{$('dAsk').close();yes?.()};
 
+/* 確認：一覧から選ぶと、その場所を見せる */
+$('chk').onclick=()=>{const r=review();$('kNote').textContent=r.none?'回路図に部品を置くと、基板と見比べて、つなぎ忘れとショートを探します。':r.list.length?`直す所は${r.bad}件です。選ぶと、その場所を表示します。`:'回路図と基板のつながりは同じです。通電の前には、テスターで実物も確かめてください。';
+  let last='';$('kList').innerHTML=r.list.map((i,n)=>(i.kind!==last?`<h3>${KIND[last=i.kind]}</h3>`:'')+`<button data-n="${n}">${esc(i.text)}</button>`).join('');$('dCheck').showModal();$('dCheck').querySelector('.db').scrollTop=0};
+$('kList').onclick=e=>{const b=e.target.closest('button');if(!b)return;const i=review().list[b.dataset.n];$('dCheck').close();
+  if(i.on==='sch'){if(tab!=='sch')seg('tabs','sch');sheet.show(i.pins,i.at);sheet.say(i.text);return}
+  if(tab!=='board')seg('tabs','board');seg('tool','move');sel=new Set();spot=i.pins.map(q=>{const p=S.parts.find(p=>p.k===q.p);return p&&fpins(p)[q.i]}).filter(Boolean).map(f=>[f.x,f.y]);warn=i.text;
+  const P=panes.find(p=>p.el.clientWidth);if(spot.length){const X=spot.map(q=>q[0]),Y=spot.map(q=>q[1]),w=Math.max(...X)-Math.min(...X)+7,h=Math.max(...Y)-Math.min(...Y)+9;V.s=clamp(Math.min(P.el.clientWidth/w,P.el.clientHeight/h),8,34);V.cx=(Math.min(...X)+Math.max(...X))/2+.5;V.cy=(Math.min(...Y)+Math.max(...Y))/2+.5;zoomed=true;place()}draw()};
+
 /* 部品箱 */
 const order=()=>Object.values(lib).sort((a,b)=>(PRESETS.findIndex(p=>p.id===a.id)+1||99)-(PRESETS.findIndex(p=>p.id===b.id)+1||99)||a.name.localeCompare(b.name,'ja'));
 function blockThumb(b){const X=b.parts.map(pbox).concat(b.wires.flatMap(w=>w.pts.map(q=>[q[0]-.3,q[1]-.3,q[0]+.3,q[1]+.3]))),x0=Math.min(...X.map(a=>a[0]))-.7,y0=Math.min(...X.map(a=>a[1]))-.7,x1=Math.max(...X.map(a=>a[2]))+.7,y1=Math.max(...X.map(a=>a[3]))+.7;
   return`<svg viewBox="${at(x0)} ${at(y0)} ${(x1-x0)*U} ${(y1-y0)*U}" aria-hidden="true">${b.wires.map(w=>drawWire(w)).join('')}${b.parts.map(p=>partSVG(T(p),p)).join('')}</svg>`}
 function cards(){
   const bs=Object.values(blocks).filter(b=>b.parts.every(T));$('bcards').innerHTML=bs.map(b=>`<div class="card"><button class="put" data-b="${esc(b.id)}">${blockThumb(b)}<strong>${esc(b.name)}</strong><span>${b.parts.length}部品、配線${b.wires.length}本</span></button><button class="ed" data-bd="${esc(b.id)}" aria-label="${esc(b.name)}を部品箱から削除">部品箱から削除</button></div>`).join('')||'<p>まだありません。基板で「複数選ぶ」を使ってブロックを作り、「部品箱に保存」を押すと、ここに並びます。</p>';
-  $('cards').innerHTML=order().map(t=>`<div class="card"><button class="put" data-id="${esc(t.id)}">${thumb(t)}<strong>${esc(t.name)}</strong><span>${esc(t.model)}</span></button><button class="ed" data-ed="${esc(t.id)}" aria-label="${esc(t.name)}の形を見る、直す">形を見る、直す</button></div>`).join('')}
+  const sc=tab==='sch',on=new Set((sc?S.sch.parts:S.parts).map(p=>p.k)),rest=(sc?S.parts:S.sch.parts.filter(p=>!T(p).out)).filter(p=>!on.has(p.k));
+  $('from').hidden=!rest.length;$('blks').hidden=sc;$('fromT').textContent=sc?'基板にあって、まだ回路図にない部品':'回路図にあって、まだ基板に置いていない部品';$('fromAll').textContent=`${rest.length}個をまとめて置く`;$('fromAll').onclick=()=>{$('dParts').close();sc?sheet.bring(rest):bring(rest)};
+  $('fcards').innerHTML=rest.map(p=>`<div class="card"><button class="put" data-f="${esc(p.k)}">${thumb(T(p))}<strong>${esc(p.ref)}　${esc(T(p).name)}</strong><span>${esc(T(p).model)}</span></button></div>`).join('');
+  $('cards').innerHTML=order().filter(t=>sc||!t.out).map(t=>`<div class="card"><button class="put" data-id="${esc(t.id)}">${thumb(t)}<strong>${esc(t.name)}</strong><span>${esc(t.model)}</span></button><button class="ed" data-ed="${esc(t.id)}" aria-label="${esc(t.name)}の形を見る、直す">形を見る、直す</button></div>`).join('')}
 $('place').onclick=()=>{cards();$('dParts').showModal()};
-$('cards').onclick=e=>{const p=e.target.closest('.put'),d=e.target.closest('.ed');if(p){$('dParts').close();add(lib[p.dataset.id])}else if(d)openType(lib[d.dataset.ed])};
+$('cards').onclick=e=>{const p=e.target.closest('.put'),d=e.target.closest('.ed');if(p){$('dParts').close();const t=lib[p.dataset.id];if(tab==='sch')sheet.add({k:store.uid(),ref:nextRef(t.pre),t:t.id,r:0,x:0,y:0});else add(t)}else if(d)openType(lib[d.dataset.ed])};
+$('fcards').onclick=e=>{const b=e.target.closest('.put');if(!b)return;$('dParts').close();const k=b.dataset.f;if(tab==='sch'){const p=S.parts.find(p=>p.k===k);sheet.add({k,ref:p.ref,t:p.t,r:p.r,x:0,y:0})}else bring(S.sch.parts.filter(p=>p.k===k))};
 $('bcards').onclick=e=>{const p=e.target.closest('.put'),d=e.target.closest('.ed');if(p){$('dParts').close();addBlock(blocks[p.dataset.b])}
   else if(d){const b=blocks[d.dataset.bd];ask(`ブロック「${b.name}」を部品箱から削除しますか？ 基板に置いた物は残ります。`,'削除する',()=>{delete blocks[b.id];touch('blocks');cards()})}};
 $('newType').onclick=()=>openType(null);
@@ -317,7 +345,7 @@ $('newType').onclick=()=>openType(null);
 const EC=16,ER=12;let E=null;
 $('tColor').innerHTML=Object.keys(COLORS).map(k=>`<option>${k}</option>`).join('');
 $('tMark').innerHTML=Object.entries(MARKS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
-const usedBy=id=>Object.values(docs).filter(d=>(d===doc?S.parts:d.parts).some(p=>p.t===id));
+const usedBy=id=>Object.values(docs).filter(d=>(d===doc?[...S.parts,...S.sch.parts]:[...d.parts,...(d.sch?.parts||[])]).some(p=>p.t===id));
 function center(pos){const w=Math.max(...pos.map(q=>q[0])),h=Math.max(...pos.map(q=>q[1])),x=Math.max(0,Math.floor((Math.max(EC,w+3)-1-w)/2)),y=Math.max(0,Math.floor((Math.max(ER,h+3)-1-h)/2));return pos.map(q=>[q[0]+x,q[1]+y])}
 function openType(t){
   const b=t?structuredClone(t):{id:null,name:'',model:'',pre:'U',color:'黒',show:'no',mark:'none',tpl:{k:'free'},pins:[],body:{shape:'rect',w:5,h:5,dx:0,dy:0},note:''};
@@ -325,7 +353,7 @@ function openType(t){
   E={...b,names:b.pins.map(q=>q.n),pos,auto:!t};
   $('hType').textContent=t?'部品の形':'部品の登録';$('tDel').hidden=$('tCopy').hidden=!t;$('eerr').textContent='';
   const m={tName:b.name,tModel:b.model,tPre:b.pre,tColor:b.color,tTpl:b.tpl.k,tN:b.tpl.n||8,tGap:b.tpl.gap||3,tShape:b.body.shape,tMark:b.mark,tW:b.body.w,tH:b.body.h,tDx:b.body.dx,tDy:b.body.dy,tNote:b.note};
-  for(const k in m)$(k).value=m[k];$('tShow').checked=b.show==='name';
+  for(const k in m)$(k).value=m[k];$('tShow').checked=b.show==='name';$('tOut').checked=!!b.out;
   tplFields();pinFields();grid();$('dType').showModal();$('dType').querySelector('.db').scrollTop=0;
 }
 function tplFields(){const k=$('tTpl').value;$('lN').hidden=k==='free'||k==='axial';$('lGap').hidden=k==='free';$('gapName').textContent=k==='dip'?'列の間隔（穴）':k==='axial'?'最初の間隔（穴）':'足の間隔（穴）'}
@@ -338,7 +366,7 @@ function applyTpl(reset){
   pinFields();grid();
 }
 function read(){const v=i=>$(i).value,x0=Math.min(...E.pos.map(q=>q[0])),y0=Math.min(...E.pos.map(q=>q[1])),k=v('tTpl');
-  return cleanType({id:E.id||'new',name:v('tName').trim(),model:v('tModel').trim(),pre:v('tPre').trim()||'X',color:v('tColor'),show:$('tShow').checked?'name':'no',mark:v('tMark'),
+  return cleanType({id:E.id||'new',name:v('tName').trim(),model:v('tModel').trim(),pre:v('tPre').trim()||'X',color:v('tColor'),show:$('tShow').checked?'name':'no',out:$('tOut').checked,mark:v('tMark'),
     tpl:k==='free'?null:{k,n:+v('tN'),gap:+v('tGap')},pins:E.pos.map((q,i)=>({x:q[0]-x0,y:q[1]-y0,n:(E.names[i]||'').trim()})),
     span:k==='axial'?E.span||{min:2,max:12}:null,body:{shape:v('tShape'),w:v('tW'),h:v('tH'),dx:v('tDx')||0,dy:v('tDy')||0},note:v('tNote').trim()})}
 function grid(){
@@ -377,8 +405,8 @@ $('tDel').onclick=()=>{const t=lib[E.id],u=usedBy(t.id);if(u.length){$('eerr').t
   ask(`「${t.name}」を部品箱から削除しますか？ 元には戻せません。`,'削除する',()=>{delete lib[t.id];past.length=future.length=0;touch('lib');cards();draw();$('dType').close()})};
 
 /* 回路 */
-function show(d){flush();if(doc)doc.ink=pen.data;doc=docs[d.id];S={board:doc.board,parts:doc.parts,wires:doc.wires,groups:doc.groups};past.length=future.length=0;sel=new Set();pick=act=draft=marquee=null;settle();pen.load(doc.ink);
-  meta.cur=doc.id;touch('meta');$('cname').textContent=doc.name;zoomed=false;baseKey='';draw();if(tab==='pen')pen.size();else fit()}
+function show(d){flush();if(doc)doc.ink=pen.data;doc=docs[d.id];S={board:doc.board,parts:doc.parts,wires:doc.wires,groups:doc.groups,sch:doc.sch||emptySch()};sheet.reset();spot=[];past.length=future.length=0;sel=new Set();pick=act=draft=marquee=null;settle();pen.load(doc.ink);
+  meta.cur=doc.id;touch('meta');$('cname').textContent=doc.name;zoomed=false;baseKey='';draw();if(tab==='pen')pen.size();else if(tab==='sch')sheet.fit();else fit()}
 const fresh=(name,board)=>{const d={id:store.uid(),name,board:{...board},parts:[],wires:[],groups:{},ink:[],time:Date.now()};docs[d.id]=d;touch('c:'+d.id);return d};
 const when=t=>new Date(t).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
 function circuits(){$('cInput').value=doc.name;
@@ -392,11 +420,12 @@ $('cDel').onclick=()=>ask(`回路「${doc.name}」を削除しますか？ 元�
   show(Object.values(docs).sort((x,y)=>y.time-x.time)[0]||fresh('新しい回路',b));circuits()});
 
 /* 設定：画面と手書き */
-function uiFields(){$('uLay').value=ui.dir+(ui.swap?1:0);$('uMap').checked=ui.map;$('uJoin').checked=ui.join;$('uScrub').checked=ui.scrub;$('uDbl').checked=ui.dbl;$('uTap').checked=ui.tap;$('uSnd').checked=ui.snd;$('uHist').value=ui.hist}
+function uiFields(){$('uLay').value=ui.dir+(ui.swap?1:0);$('uMap').checked=ui.map;$('uRat').checked=ui.rat;$('uJoin').checked=ui.join;$('uScrub').checked=ui.scrub;$('uDbl').checked=ui.dbl;$('uTap').checked=ui.tap;$('uSnd').checked=ui.snd;$('uHist').value=ui.hist}
 $('uLay').onchange=e=>{ui.dir=e.target.value[0];ui.swap=e.target.value[1]==='1';arrange(true)};
 $('uMap').onchange=e=>{ui.map=e.target.checked;arrange(true)};
 $('uFinger').checked=true;$('uFinger').onchange=e=>pen.setFinger(e.target.checked);
 for(const[i,k]of[['uJoin','join'],['uScrub','scrub'],['uDbl','dbl']])$(i).onchange=e=>{ui[k]=e.target.checked;pen.set(k,ui[k]);keepUi()};
+$('uRat').onchange=e=>{ui.rat=e.target.checked;keepUi();draw()};
 $('uTap').onchange=e=>{ui.tap=e.target.checked;keepUi()};
 $('uSnd').onchange=e=>{ui.snd=sound.on=e.target.checked;keepUi();sound.play('join')};
 $('uHist').onchange=e=>{ui.hist=$('hist').className=e.target.value;keepUi()};
@@ -432,7 +461,7 @@ $('fIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)re
   catch{say('このアプリで書き出したファイルではないため、読み込めませんでした。')}};
 
 /* ---------- 始める ---------- */
-const ro=new ResizeObserver(()=>{if(!doc)return;if(tab==='pen')pen.size();else{corner();zoomed?place():fit()}});ro.observe($('panes'));ro.observe($('paper'));
+const ro=new ResizeObserver(()=>{if(!doc)return;if(tab==='pen')pen.size();else if(tab==='sch')sheet.size();else{corner();zoomed?place():fit()}});ro.observe($('sheet'));ro.observe($('panes'));ro.observe($('paper'));
 const raw=await store.open();
 meta={cur:raw?.meta?.cur??null,seen:Array.isArray(raw?.meta?.seen)?raw.meta.seen:[]};
 for(const k in ui)if(typeof raw?.meta?.ui?.[k]===typeof ui[k])ui[k]=raw.meta.ui[k];if(ui.dir!=='v')ui.dir='h';if(!['left','right','none'].includes(ui.hist))ui.hist='left';if(!['hold','auto','off'].includes(ui.fix))ui.fix='hold';if(!['1.6','2.6','4.6'].includes(ui.width))ui.width='2.6';if(!INKS[ui.pc]||ui.pc>=10)ui.pc=0;if(!INKS[ui.mc]||ui.mc<10)ui.mc=10;
@@ -446,7 +475,7 @@ meta.seen=[...new Set([...meta.seen,...PRESETS.map(p=>p.id),...BLOCKS.map(b=>b.i
 for(const[k,v]of Object.entries(raw||{}))if(k.startsWith('c:')){const d=store.cleanDoc(v,lib);if(d)docs[d.id]=d}
 if(!Object.keys(docs).length)fresh('双方向チョッパ',store.AKI);
 seg('view','both');
-function boot(h){flip=!!h?.flip;show(docs[meta.cur]||Object.values(docs).sort((a,b)=>b.time-a.time)[0]);seg('face',flip?'real':'same');if(h?.tab==='pen')seg('tabs','pen')}
+function boot(h){flip=!!h?.flip;show(docs[meta.cur]||Object.values(docs).sort((a,b)=>b.time-a.time)[0]);seg('face',flip?'real':'same');if(h?.tab&&h.tab!=='board')seg('tabs',h.tab)}
 const hot=window.claude?.hot;hot?.snapshot?.(()=>{flush();return{flip,tab}});
 hot?.ready?hot.ready(boot):boot(hot?.data);
 if(!raw)note('保存できません。書き出してください',true);
