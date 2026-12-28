@@ -2,12 +2,12 @@ import {PRESETS,BLOCKS,U,PITCH,COLORS,MARKS,esc,dip,row,dims,feet,box,draw as pa
 import {KINDS,WCOL,cells,route,length,dist,drawWire,nets,overlaps} from './wires.js';
 import * as store from './store.js';
 import {createInk} from './ink.js';
-const VERSION='3.0.0';                                              /* 更新したら sw.js の V も同じにする */
+const VERSION='3.1.0';                                              /* 更新したら sw.js の V も同じにする */
 const $=i=>document.getElementById(i),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 
 /* ---------- データ ---------- */
 /* S = 戻す対象：{board, parts, wires, groups:{ブロックの番号: 名前}}。部品と線の g が同じ物は1つのブロック */
-let lib={},blocks={},docs={},doc=null,S=null,meta={cur:null,seen:[]};
+let lib={},blocks={},docs={},doc=null,S=null,meta={cur:null,seen:[]},ui={dir:'h',swap:false,map:true,join:true,scrub:true};
 let tab='board',tool='move',view='both',flip=false,sel=new Set(),pick=null,zoomed=false,wk='bare',wc='赤',draft=null,marquee=null,laps=[],lapAt=-1;
 const V={s:20,cx:12.5,cy:7.5},past=[],future=[],snap=()=>JSON.stringify(S);
 const T=p=>lib[p.t],fpins=p=>feet(T(p),p),pbox=p=>box(T(p),p),pdims=p=>dims(T(p),p);
@@ -66,9 +66,24 @@ function drawBase(){
   }
 }
 function place(){for(const P of panes){const w=P.el.clientWidth,h=P.el.clientHeight;if(!w)continue;
-  P.w.setAttribute('transform',`translate(${w/2},${h/2}) scale(${dir(P)*V.s/U},${V.s/U}) translate(${-V.cx*U},${-V.cy*U})`)}}
+  P.w.setAttribute('transform',`translate(${w/2},${h/2}) scale(${dir(P)*V.s/U},${V.s/U}) translate(${-V.cx*U},${-V.cy*U})`)}mapView()}
 function fit(){const P=panes.find(p=>p.el.clientWidth);if(!P)return;
   V.s=clamp(Math.min(P.el.clientWidth/(B().cols+2.4),(P.el.clientHeight-64)/(B().rows+2)),4,90);V.cx=B().cols/2-.3;V.cy=B().rows/2-30/V.s;zoomed=false;place()}
+/* 全体の小窓：拡大して基板の一部だけが見えているときに出す */
+let mapOn=false;
+function mapView(){
+  const P=panes.find(p=>p.el.clientWidth);if(!P||!S)return;const w=P.el.clientWidth/V.s,h=P.el.clientHeight/V.s,b=B(),on=ui.map&&(w<b.cols-.5||h<b.rows-.5);
+  $('map').hidden=!on;if(on&&!mapOn){mapOn=true;drawMap()}mapOn=on;if(!on)return;
+  const r=$('map').querySelector('.mv'),x0=clamp(V.cx-w/2,-1,b.cols+1),x1=clamp(V.cx+w/2,-1,b.cols+1),y0=clamp(V.cy-h/2,-1,b.rows+1),y1=clamp(V.cy+h/2,-1,b.rows+1);
+  for(const[k,v]of Object.entries({x:x0,y:y0,width:Math.max(.5,x1-x0),height:Math.max(.5,y1-y0)}))r.setAttribute(k,v)}
+function drawMap(){
+  if(!mapOn)return;const b=B(),svg=$('map').firstElementChild,m=flip&&view==='back';svg.setAttribute('viewBox',`-1.2 -1.2 ${b.cols+2.4} ${b.rows+2.4}`);svg.style.transform=m?'scaleX(-1)':'';
+  svg.querySelector('.mb').innerHTML=`<rect width="${b.cols}" height="${b.rows}" rx=".6" fill="${dark()?'#1b1e21':'var(--board)'}"/>`+
+    S.parts.map(p=>{const[a,c,d,e]=pbox(p),t=T(p),k=`fill="${sel.has(p.k)?'var(--hot)':(COLORS[t.color]||COLORS.灰)[0]}" stroke="#dfe4e8" stroke-width=".25"`;return t.body.shape==='round'?`<ellipse cx="${(a+d)/2+.5}" cy="${(c+e)/2+.5}" rx="${(d-a)/2}" ry="${(e-c)/2}" ${k}/>`:`<rect x="${a+.5}" y="${c+.5}" width="${d-a}" height="${e-c}" ${k}/>`}).join('')+
+    S.wires.map(w=>`<path d="M${w.pts.map(q=>(q[0]+.5)+' '+(q[1]+.5)).join('L')}" fill="none" stroke="${w.kind==='bare'?'#f3f6f8':WCOL[w.color]}" stroke-width=".45"/>`).join('')}
+{const m=$('map'),go=e=>{const r=m.firstElementChild.getBoundingClientRect(),b=B();let x=(e.clientX-r.left)/r.width;if(flip&&view==='back')x=1-x;V.cx=clamp(x*(b.cols+2.4)-1.2,0,b.cols);V.cy=clamp((e.clientY-r.top)/r.height*(b.rows+2.4)-1.2,0,b.rows);zoomed=true;place()};let on=null;
+  m.addEventListener('pointerdown',e=>{on=e.pointerId;try{m.setPointerCapture(on)}catch{}go(e)});m.addEventListener('pointermove',e=>{if(e.pointerId===on)go(e)});for(const t of['pointerup','pointercancel'])m.addEventListener(t,()=>{on=null});
+  m.addEventListener('touchmove',e=>e.preventDefault(),{passive:false})}
 const footAt=(x,y)=>{for(const p of [...S.parts].reverse())for(const f of fpins(p))if(f.x===x&&f.y===y)return f};
 const fname=f=>f.name?`${f.no}番 ${f.name}`:`${f.no}番`;
 const netHoles=()=>pick?nets(S.wires)(pick.x,pick.y):[];
@@ -84,7 +99,7 @@ function draw(){
       net.map(q=>ring(q[0],q[1],5.6,1.8)).join('')+(pick&&tool==='pick'?ring(pick.x,pick.y,7,2.6):'')+(draft?ring(...draft.pts[0],6.4,2)+ring(...draft.pts.at(-1),6.4,2):'')+
       (marquee?`<rect x="${at(Math.min(marquee[0],marquee[2]))}" y="${at(Math.min(marquee[1],marquee[3]))}" width="${Math.abs(marquee[2]-marquee[0])*U}" height="${Math.abs(marquee[3]-marquee[1])*U}" fill="var(--hot)" fill-opacity=".14" stroke="var(--hot)" stroke-width="1.6" stroke-dasharray="5 3"/>`:'');
   }
-  bar();buttons();
+  drawMap();bar();buttons();
 }
 /* 下の帯：いま選んでいる物に合わせて、使えるボタンだけを出す */
 function bar(){
@@ -199,7 +214,7 @@ const span=n=>edit(()=>{const p=only(),o={...p},t=T(p);p.s=clamp(p.s+n,t.span.mi
 $('shorter').onclick=()=>span(-1);$('longer').onclick=()=>span(1);
 $('ref').onchange=e=>{const v=e.target.value.trim().slice(0,8),p=only();if(p&&v)edit(()=>{p.ref=v});else if(p)e.target.value=p.ref};
 const nextRef=(pre,also=[])=>{const u=new Set([...S.parts,...also].map(p=>p.ref));let i=1;while(u.has(pre+i))i++;return pre+i};
-const nogo=()=>{$('msg').textContent='入る場所がありません。基板の設定を確かめてください'};
+const nogo=()=>{$('msg').textContent='入る場所がありません。設定で基板を確かめてください'};
 /* 部品と線の組を置く。記号は空いている番号に付け直す */
 function put(ps,ws,dx,dy,name){
   const g=name?store.uid():null,P=[];for(const p of ps){const{g:_,...q}=structuredClone(p);P.push({...q,k:store.uid(),ref:nextRef(T(p).pre,P),...(g?{g}:{})})}
@@ -219,6 +234,10 @@ $('fit').onclick=fit;
 $('lap').onclick=()=>{lapAt=(lapAt+1)%laps.length;const l=laps[lapAt];seg('tool','move');sel=new Set([l.a.k,l.b.k]);V.cx=(l.r[0]+l.r[2])/2+.5;V.cy=(l.r[1]+l.r[3])/2+.5;V.s=Math.max(V.s,26);zoomed=true;place();draw();$('msg').textContent=`${l.a.ref}と${l.b.ref}が${l.same?'同じ穴を使っています':'重なっています'}`};
 
 /* ---------- 切り替え ---------- */
+/* 表と裏の並べ方。向きの切り替えボタンは、裏の図の右上に付いていく */
+function corner(){const p=panes[1].el;if(!p.offsetWidth)return;$('face').style.top=p.offsetTop+(p.offsetWidth<440?40:8)+'px';$('face').style.right=$('panes').clientWidth-p.offsetLeft-p.offsetWidth+8+'px'}
+function arrange(save){$('panes').classList.toggle('v',ui.dir==='v');$('panes').classList.toggle('swap',ui.swap);if(save){meta.ui=ui;touch('meta')}corner();if(S)zoomed?place():fit()}
+$('swap').onclick=()=>{ui.swap=!ui.swap;arrange(true);if(view!=='both')seg('view','both')};
 /* 引く線の面が隠れていたら、両方を出す */
 function needSide(){if(S&&tool==='wire'&&(wk==='jump'?view==='back':view==='front'))seg('view','both')}
 function seg(id,v){for(const b of $(id).children)b.setAttribute('aria-pressed',b.dataset.v===v);set[id](v)}
@@ -228,15 +247,15 @@ const set={
   wkind(v){wk=v;$('wcol').hidden=v==='bare';needSide();if(S)draw()},
   wcol(v){wc=v},
   face(v){flip=v==='real';$('backname').textContent=flip?'裏（裏返した実物）':'裏（表から透かした図）';draw();place()},
-  view(v){if(!S)return;view=v;$('face').hidden=v==='front';for(const P of panes)P.el.hidden=v!=='both'&&P.el.dataset.side!==v;fit()},
+  view(v){if(!S)return;view=v;$('face').hidden=v==='front';for(const P of panes)P.el.hidden=v!=='both'&&P.el.dataset.side!==v;corner();zoomed?place():fit();drawMap()},
   ptool:v=>pen.set('ptool',v),width:v=>pen.set('width',v),fix:v=>pen.set('fix',v)};
 $('wcol').innerHTML=Object.entries(WCOL).map(([k,v])=>`<button data-v="${k}" aria-pressed="${k===wc}" aria-label="${k}" style="--c:${v}"></button>`).join('');
 for(const id in set)$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(b)seg(id,b.dataset.v)});
 
 /* ---------- 手書き ---------- */
 const pen=createInk({canvas:$('cv'),paper:$('paper'),onChange(){buttons();if(doc&&pen.data!==doc.ink)docChanged()},
-  onFinger(v){$('finger').textContent='指でも描く：'+(v?'オン':'オフ');$('finger').setAttribute('aria-pressed',v)}});
-$('finger').onclick=()=>pen.toggleFinger();$('clear').onclick=()=>pen.clear();
+  onFinger(v){$('uFinger').checked=v}});
+$('clear').onclick=()=>pen.clear();
 
 /* ---------- 戻す、やり直す、キー ---------- */
 function step(from,to){if(!from.length||act)return;to.push(snap());S=JSON.parse(from.pop());settle();pick=null;draft=marquee=null;const k=baseKey;draw();docChanged();if(k!==baseKey)fit()}
@@ -346,10 +365,17 @@ $('cDup').onclick=()=>{const d=fresh((doc.name+' の複製').slice(0,60),S.board
 $('cDel').onclick=()=>ask(`回路「${doc.name}」を削除しますか？ 元には戻せません。`,'削除する',()=>{const id=doc.id,b=S.board;delete docs[id];touch('c:'+id);doc=null;
   show(Object.values(docs).sort((x,y)=>y.time-x.time)[0]||fresh('新しい回路',b));circuits()});
 
-/* 基板の設定 */
+/* 設定：画面と手書き */
+function uiFields(){$('uLay').value=ui.dir+(ui.swap?1:0);$('uMap').checked=ui.map;$('uJoin').checked=ui.join;$('uScrub').checked=ui.scrub}
+$('uLay').onchange=e=>{ui.dir=e.target.value[0];ui.swap=e.target.value[1]==='1';arrange(true)};
+$('uMap').onchange=e=>{ui.map=e.target.checked;arrange(true)};
+$('uFinger').checked=true;$('uFinger').onchange=e=>pen.setFinger(e.target.checked);
+for(const[i,k]of[['uJoin','join'],['uScrub','scrub']])$(i).onchange=e=>{ui[k]=e.target.checked;pen.set(k,ui[k]);meta.ui=ui;touch('meta')};
+
+/* 設定：基板 */
 function boardFields(){const b=B(),a=b.kind==='akizuki-b';$('bKind').value=b.kind;$('bCols').value=b.cols;$('bRows').value=b.rows;$('bBoth').checked=b.both;$('bCut').checked=b.cut;for(const i of['bCols','bRows','bBoth','bCut'])$(i).disabled=a;
   $('bNote').textContent=a?'穴の数は商品写真から数えました（横36×縦27、四隅は3つずつなし）。実物が手元に来たら、数を確かめてください。':'穴の間隔は2.54 mmです。'}
-$('bset').onclick=()=>{boardFields();$('dBoard').showModal()};
+for(const b of document.querySelectorAll('[data-set]'))b.onclick=()=>{uiFields();boardFields();$('dBoard').showModal();$('dBoard').querySelector('.db').scrollTop=0};
 function setBoard(f){const n=S.parts.length,m=S.wires.length;edit(()=>{S.board=store.cleanBoard({...S.board,...f});settle();pick=null});fit();boardFields();if(S.parts.length<n||S.wires.length<m)$('bNote').textContent=`入りきらない部品${n-S.parts.length}個と配線${m-S.wires.length}本を外しました。「戻す」で元に戻せます。`}
 $('bKind').onchange=e=>setBoard(e.target.value==='akizuki-b'?store.AKI:{kind:'free'});
 for(const[i,k]of[['bCols','cols'],['bRows','rows']])$(i).onchange=e=>{+e.target.value>0?setBoard({[k]:e.target.value}):boardFields()};
@@ -377,9 +403,10 @@ $('fIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)re
   catch{say('このアプリで書き出したファイルではないため、読み込めませんでした。')}};
 
 /* ---------- 始める ---------- */
-const ro=new ResizeObserver(()=>{if(!doc)return;if(tab==='pen')pen.size();else zoomed?place():fit()});ro.observe($('panes'));ro.observe($('paper'));
+const ro=new ResizeObserver(()=>{if(!doc)return;if(tab==='pen')pen.size();else{corner();zoomed?place():fit()}});ro.observe($('panes'));ro.observe($('paper'));
 const raw=await store.open();
 meta={cur:raw?.meta?.cur??null,seen:Array.isArray(raw?.meta?.seen)?raw.meta.seen:[]};
+for(const k in ui)if(typeof raw?.meta?.ui?.[k]===typeof ui[k])ui[k]=raw.meta.ui[k];if(ui.dir!=='v')ui.dir='h';meta.ui=ui;pen.set('join',ui.join);pen.set('scrub',ui.scrub);arrange();
 for(const t of Object.values(raw?.lib||{})){const k=cleanType(t);if(k?.id)lib[k.id]=k}
 /* 用意した部品：初めての物は足し、自分で直していない物は新しい内容に入れ替える */
 for(const p of PRESETS)if(!meta.seen.includes(p.id)||lib[p.id]&&!lib[p.id].own)lib[p.id]=cleanType(p);

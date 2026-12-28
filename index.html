@@ -37,9 +37,10 @@
     <div class="seg" id="view">
       <button data-v="both" aria-pressed="true">表と裏</button><button data-v="front" aria-pressed="false">表だけ</button><button data-v="back" aria-pressed="false">裏だけ</button>
     </div>
+    <button id="swap" title="表と裏の場所を入れ替える">入れ替え</button>
     <button id="fit">全体を表示</button>
     <span class="gap"></span>
-    <button id="bset">基板の設定</button>
+    <button data-set>設定</button>
   </div>
   <div class="panes" id="panes">
     <div class="pane" data-side="front"><b>表（部品面）</b><svg role="img" aria-label="基板を表から見た図"><g class="w"><g class="base"></g><g class="parts"></g><g class="mark"></g></g></svg></div>
@@ -47,6 +48,7 @@
     <div class="seg" id="face">
       <button data-v="same" aria-pressed="true">表と同じ向き</button><button data-v="real" aria-pressed="false">裏返した向き</button>
     </div>
+    <div id="map" hidden><svg role="img" aria-label="基板全体の小窓。枠の中がいま見えている所"><g class="mb"></g><rect class="mv"/></svg></div>
     <div id="tip" hidden></div>
   </div>
   <div class="bar" id="foot">
@@ -82,9 +84,9 @@
     <div class="seg" id="fix" role="group" aria-label="直線補正">
       <button data-v="hold" aria-pressed="true">止めると直線</button><button data-v="auto" aria-pressed="false">自動で直線</button><button data-v="off" aria-pressed="false">補正なし</button>
     </div>
-    <button id="finger" aria-pressed="true">指でも描く：オン</button>
     <span class="gap"></span>
     <button id="clear">全部消す</button>
+    <button data-set>設定</button>
   </div>
   <div id="paper"><canvas id="cv" aria-label="手書きの用紙"></canvas></div>
 </section>
@@ -134,9 +136,17 @@
 </dialog>
 
 <dialog id="dBoard" class="slim" aria-labelledby="hBoard">
-  <div class="dh"><h2 id="hBoard">基板の設定</h2><button data-close>閉じる</button></div>
+  <div class="dh"><h2 id="hBoard">設定</h2><button data-close>閉じる</button></div>
   <div class="db form">
-    <label class="wide">基板<select id="bKind"><option value="akizuki-b">秋月 Bタイプ 95×72 mm（AE-B2 TH）</option><option value="free">穴の数を自分で決める</option></select></label>
+    <h3 class="wide">画面</h3>
+    <label class="wide">表と裏の並べ方<select id="uLay"><option value="h0">左に表、右に裏</option><option value="h1">左に裏、右に表</option><option value="v0">上に表、下に裏</option><option value="v1">上に裏、下に表</option></select></label>
+    <label class="wide ck"><input id="uMap" type="checkbox">拡大したとき、全体の小窓を出す</label>
+    <h3 class="wide">手書き</h3>
+    <label class="wide ck"><input id="uFinger" type="checkbox">指でも描く</label>
+    <label class="wide ck"><input id="uJoin" type="checkbox">近くの線につなげる</label>
+    <label class="wide ck"><input id="uScrub" type="checkbox">ぐしゃぐしゃに書いた所を消す</label>
+    <h3 class="wide">基板</h3>
+    <label class="wide">種類<select id="bKind"><option value="akizuki-b">秋月 Bタイプ 95×72 mm（AE-B2 TH）</option><option value="free">穴の数を自分で決める</option></select></label>
     <label>穴の数 横<input id="bCols" type="number" inputmode="numeric" min="5" max="60"></label>
     <label>穴の数 縦<input id="bRows" type="number" inputmode="numeric" min="5" max="40"></label>
     <label class="wide ck"><input id="bBoth" type="checkbox">両面スルーホール（表にもランドがあり、裏とつながっている）</label>
