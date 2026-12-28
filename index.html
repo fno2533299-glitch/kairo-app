@@ -56,7 +56,7 @@
     <span id="msg" aria-live="polite"></span>
     <span id="wbar" hidden>
       <span class="seg" id="wkind"><button data-v="bare" aria-pressed="true">裸の線・はんだ</button><button data-v="ins" aria-pressed="false">被覆線</button><button data-v="jump" aria-pressed="false">表のジャンパ線</button></span>
-      <span id="wcol" role="group" aria-label="線の色" hidden></span>
+      <span id="wcol" class="sw" role="group" aria-label="線の色" hidden></span>
       <span id="whint">穴から穴へドラッグ。裸の線は1回曲がれます</span>
     </span>
     <span id="one" hidden>
@@ -76,19 +76,18 @@
 <section id="pen" hidden>
   <div class="bar flat">
     <div class="seg" id="ptool">
-      <button data-v="pen" aria-pressed="true">ペン</button><button data-v="erase" aria-pressed="false">消しゴム</button>
+      <button data-v="pen" aria-pressed="true">ペン</button><button data-v="mark" aria-pressed="false">蛍光ペン</button><button data-v="erase" aria-pressed="false">消しゴム</button>
     </div>
-    <div class="seg" id="width">
-      <button data-v="1.6" aria-pressed="false">細い</button><button data-v="2.6" aria-pressed="true">ふつう</button><button data-v="4.6" aria-pressed="false">太い</button>
+    <span class="sw" id="col" role="group" aria-label="色"></span>
+    <div class="seg" id="width" role="group" aria-label="太さ">
+      <button data-v="1.6" aria-pressed="false" aria-label="細い"><i style="height:2px"></i></button><button data-v="2.6" aria-pressed="true" aria-label="ふつう"><i style="height:4px"></i></button><button data-v="4.6" aria-pressed="false" aria-label="太い"><i style="height:8px"></i></button>
     </div>
-    <div class="seg" id="fix" role="group" aria-label="直線補正">
-      <button data-v="hold" aria-pressed="true">止めると直線</button><button data-v="auto" aria-pressed="false">自動で直線</button><button data-v="off" aria-pressed="false">補正なし</button>
-    </div>
+    <select id="fix" aria-label="直線補正"><option value="hold">止めると直線</option><option value="auto">自動で直線</option><option value="off">補正なし</option></select>
     <span class="gap"></span>
     <button id="clear">全部消す</button>
     <button data-set>設定</button>
   </div>
-  <div id="paper"><canvas id="cv" aria-label="手書きの用紙"></canvas></div>
+  <div id="paper"><canvas id="cv" aria-label="手書きの用紙"></canvas><div id="hist"><button id="undo2">戻す</button><button id="redo2">やり直す</button></div></div>
 </section>
 
 <dialog id="dParts" aria-labelledby="hParts">
@@ -138,10 +137,13 @@
 <dialog id="dBoard" class="slim" aria-labelledby="hBoard">
   <div class="dh"><h2 id="hBoard">設定</h2><button data-close>閉じる</button></div>
   <div class="db form">
-    <h3 class="wide">画面</h3>
+    <h3 class="wide">画面と音</h3>
     <label class="wide">表と裏の並べ方<select id="uLay"><option value="h0">左に表、右に裏</option><option value="h1">左に裏、右に表</option><option value="v0">上に表、下に裏</option><option value="v1">上に裏、下に表</option></select></label>
     <label class="wide ck"><input id="uMap" type="checkbox">拡大したとき、全体の小窓を出す</label>
+    <label class="wide ck"><input id="uTap" type="checkbox">2本指でトンと触れると戻す、3本指ならやり直す</label>
+    <label class="wide ck"><input id="uSnd" type="checkbox">効果音を鳴らす</label>
     <h3 class="wide">手書き</h3>
+    <label class="wide">用紙の上の「戻す」<select id="uHist"><option value="left">左下に置く</option><option value="right">右下に置く</option><option value="none">置かない</option></select></label>
     <label class="wide ck"><input id="uFinger" type="checkbox">指でも描く</label>
     <label class="wide ck"><input id="uJoin" type="checkbox">近くの線につなげる</label>
     <label class="wide ck"><input id="uScrub" type="checkbox">ぐしゃぐしゃに書いた所を消す</label>
