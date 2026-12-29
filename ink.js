@@ -3,7 +3,7 @@
 import {INKS,hi,kind,tag,D,onSeg,solid,away,pickLine,slide} from './slide.js';
 export {INKS};
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
-export function createInk({canvas,paper,onChange,onFinger,onJoin}){
+export function createInk({canvas,paper,onChange,onFinger,onJoin,onPick=()=>{}}){
 let ink=[],ptool='pen',pw=2.6,fix='hold',finger=true,join=true,scrub=true,dbl=true,dot=null,color=0,pen=null,stroke=null,penSeen=false,W=0,H=0;const pastInk=[],futureInk=[],touches=new Set();
 const cv=canvas,hv=document.createElement('canvas');hv.className='hl';cv.before(hv);
 const top=cv.getContext('2d'),low=hv.getContext('2d');let c=top;
@@ -11,7 +11,7 @@ const use=k=>{c=hi(k)?low:top;c.strokeStyle=INKS[k][1];c.lineCap=c.lineJoin='rou
 function sizeInk(){const w=paper.clientWidth,h=paper.clientHeight;if(!w||(w===W&&h===H))return;W=w;H=h;const d=Math.min(devicePixelRatio||1,2);for(const x of[top,low]){x.canvas.width=w*d;x.canvas.height=h*d;x.setTransform(d,0,0,d,0,0)}redraw()}
 function piece(s,i){const a=s[i-1],b=s[i],z=s[i-2]||a;c.lineWidth=b[2];c.beginPath();c.moveTo((z[0]+a[0])/2,(z[1]+a[1])/2);c.quadraticCurveTo(a[0],a[1],(a[0]+b[0])/2,(a[1]+b[1])/2);c.stroke()}
 function tail(s){const n=s.length,a=s[n-2]||s[0],b=s[n-1];c.lineWidth=b[2];c.beginPath();c.moveTo((a[0]+b[0])/2,(a[1]+b[1])/2);c.lineTo(b[0]+.01,b[1]);c.stroke()}
-function redraw(){top.clearRect(0,0,W,H);low.clearRect(0,0,W,H);for(const s of ink){use(kind(s));for(let i=1;i<s.length;i++)piece(s,i);tail(s)}if(pen)use(pen.k)}
+function redraw(){top.clearRect(0,0,W,H);low.clearRect(0,0,W,H);for(const s of ink){use(kind(s));for(let i=1;i<s.length;i++)piece(s,i);tail(s)}frame();if(pen)use(pen.k)}
 function pt(e,r){const p=e.pointerType==='pen'&&e.pressure>0?.45+e.pressure*1.3:1,w=hi(pen.k)?pw*6:pw*p,l=stroke?.at(-1);return[e.clientX-r.left,e.clientY-r.top,l?l[2]*.6+w*.4:w]}
 function near(s,x,y,R){for(let i=0;i<s.length;i++){const a=s[Math.max(0,i-1)],b=s[i],dx=b[0]-a[0],dy=b[1]-a[1],t=clamp(((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1),0,1);if(Math.hypot(a[0]+t*dx-x,a[1]+t*dy-y)<R)return true}return false}
 function wipe(e,r){const x=e.clientX-r.left,y=e.clientY-r.top,n=ink.filter(s=>!near(s,x,y,Math.max(12,s[0][2]/2)));if(n.length!==ink.length){ink=n;redraw()}}
@@ -94,6 +94,22 @@ function cutOut(area){
     const runs=[];let r=null;q.forEach((p,i)=>{if(m[i]){r=null;return}if(!r)runs.push(r=[]);r.push(p)});
     return runs.map(r=>r.filter((p,i)=>p[1]||i===0||i===r.length-1).map(p=>p[0])).filter(r=>r.slice(1).reduce((l,p,i)=>l+D(p,r[i]),0)>3).map(r=>tag(r,kind(s)))})}
 
+/* ---------- 囲んで選ぶ ---------- */
+let sel=new Set(),pad=14;                                              /* 選んだ線の番号（ink の順） */
+const area=()=>{let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const i of sel)for(const p of ink[i]){const w=p[2]/2;a=Math.min(a,p[0]-w);b=Math.min(b,p[1]-w);c=Math.max(c,p[0]+w);d=Math.max(d,p[1]+w)}return[a-pad,b-pad,c+pad,d+pad]};
+const choose=a=>{const n=sel.size;sel=new Set(a);if(n||sel.size)onPick(sel.size)};
+const shift=(s,x,y)=>tag(s.map(p=>[p[0]+x,p[1]+y,p[2]]),kind(s));
+function frame(){if(!sel.size)return;const[a,b,c,d]=area();top.save();top.setLineDash([7,5]);top.lineWidth=2;top.strokeStyle='#e2401b';top.strokeRect(a,b,c-a,d-b);top.fillStyle='#e2401b14';top.fillRect(a,b,c-a,d-b);top.restore()}
+function loop(q){redraw();top.save();top.setLineDash([7,5]);top.lineWidth=2;top.strokeStyle='#e2401b';top.fillStyle='#e2401b14';top.beginPath();q.forEach((p,i)=>i?top.lineTo(p[0],p[1]):top.moveTo(p[0],p[1]));top.fill();top.stroke();top.restore()}
+/* 線の長さの6割より多くが囲みの中にあれば選ぶ。囲まずに突いたときは、一番近い線を選ぶ */
+function caught(q){
+  const X=q.map(p=>p[0]),Y=q.map(p=>p[1]);
+  if(Math.max(...X)-Math.min(...X)<12&&Math.max(...Y)-Math.min(...Y)<12){let r=-1,m=18;ink.forEach((s,i)=>{const d=away(s,q[0]);if(d<m){m=d;r=i}});return r<0?[]:[r]}
+  const inn=p=>{let c=false;for(let i=0,j=q.length-1;i<q.length;j=i++)if(q[i][1]>p[1]!==q[j][1]>p[1]&&p[0]<(q[j][0]-q[i][0])*(p[1]-q[i][1])/(q[j][1]-q[i][1])+q[i][0])c=!c;return c};
+  return ink.flatMap((s,k)=>{let n=0,h=0;for(let i=0;i<s.length;i++){const a=s[Math.max(0,i-1)],b=s[i],m=Math.max(1,Math.ceil(D(a,b)/6));for(let j=1;j<=m;j++){n++;if(inn([a[0]+(b[0]-a[0])*j/m,a[1]+(b[1]-a[1])*j/m]))h++}}return h>n*.6?[k]:[]})}
+/* 選んだ線を動かす。用紙の外へ全部は出さない */
+function carry(from,x,y){const[a,b,c,d]=from.box;x=clamp(x,30-c,W-30-a);y=clamp(y,30-d,H-30-b);return from.ink.map((s,i)=>sel.has(i)?shift(s,x,y):s)}
+
 /* ずらしている線に色を敷く */
 function glow(q){top.save();top.strokeStyle='#e2401b';top.lineCap=top.lineJoin='round';top.globalAlpha=.5;top.lineWidth=9;top.beginPath();q.forEach((p,i)=>i?top.lineTo(p[0],p[1]):top.moveTo(p[0],p[1]));top.stroke();top.restore()}
 const under=document.createElement('canvas');
@@ -111,11 +127,16 @@ cv.addEventListener('pointerdown',e=>{
   if(pen){if(e.pointerType!=='pen'||pen.type==='pen')return;clearTimeout(still);ink=pen.before;stroke=null;redraw()}
   try{cv.setPointerCapture(e.pointerId)}catch{}
   const r=cv.getBoundingClientRect();pen={id:e.pointerId,type:e.pointerType,t:performance.now(),k:color,r,before:ink,erase:ptool==='erase'||e.button===5};
+  if(ptool==='lasso'&&!pen.erase){stroke=null;const p=[e.clientX-r.left,e.clientY-r.top],b=sel.size&&area();
+    if(b&&p[0]>b[0]&&p[0]<b[2]&&p[1]>b[1]&&p[1]<b[3])pen.carry={ink,box:b,p};else{choose([]);pen.loop=[p];redraw()}return}
+  if(sel.size)choose([]);
   if(ptool==='move'&&!pen.erase){stroke=null;const p=[e.clientX-r.left,e.clientY-r.top],g=pickLine(ink,p);pen.move=g?{...slide(ink,g),p}:{};if(g)glow(pen.move.at([0,0]).path);return}
   if(pen.erase)wipe(e,r);else{stroke=null;stroke=[pt(e,r)];pen.target=join&&!hi(pen.k)?closest(stroke[0]):null;pen.run=0;use(pen.k);tail(stroke);if(fix==='hold')wait(e)}
 });
 cv.addEventListener('pointermove',e=>{
   if(!pen||pen.id!==e.pointerId)return;
+  if(pen.loop){const p=[e.clientX-pen.r.left,e.clientY-pen.r.top];if(D(p,pen.loop.at(-1))>2){pen.loop.push(p);loop(pen.loop)}return}
+  if(pen.carry){const m=pen.carry,x=e.clientX-pen.r.left-m.p[0],y=e.clientY-pen.r.top-m.p[1];if(!m.go&&Math.hypot(x,y)<4)return;m.go=true;ink=carry(m,x,y);redraw();return}
   if(pen.move){const m=pen.move;if(!m.at)return;const d=[e.clientX-pen.r.left-m.p[0],e.clientY-pen.r.top-m.p[1]];if(!m.go&&Math.hypot(...d)<5)return;m.go=true;const n=m.at(d);ink=n.ink;redraw();glow(n.path);return}
   if(pen.line){const v=pen.line;if(v.closed||(!pen.adj&&Math.hypot(e.clientX-rest[0],e.clientY-rest[1])<8))return;pen.adj=true;
     const a=v.at(-2),b=[e.clientX-pen.r.left,e.clientY-pen.r.top,a[2]],x=axis(a,b,5);if(x==='h')b[1]=a[1];if(x==='v')b[0]=a[0];v[v.length-1]=b;if(join&&!hi(pen.k)){const was=v.hit;endJoin(v);if(v.hit&&!was)onJoin()}stroke=solid(v);show(stroke);return}
@@ -135,7 +156,8 @@ function knock(){
   if(was&&pen.t-was.t<450&&D(was.p,p)<20&&ink.at(-1)===was.s){dot=null;stroke=pen=null;ink=pastInk.pop();futureInk.splice(0,Infinity,...was.future);redraw();if(pastInk.length)step(pastInk,futureInk);else onChange();return true}
   dot={s:tag(s,pen.k),p,t,future:[...futureInk]};return false}
 const lift=e=>{if(!pen||pen.id!==e.pointerId)return;clearTimeout(still);
-  if(pen.move){if(e.type==='pointercancel')ink=pen.before;else if(ink!==pen.before){pastInk.push(pen.before);futureInk.length=0}dot=pen=null;redraw();onChange();return}
+  if(pen.loop){const q=pen.loop;dot=pen=null;if(e.type!=='pointercancel')choose(caught(q));redraw();return}
+  if(pen.move||pen.carry){if(e.type==='pointercancel')ink=pen.before;else if(ink!==pen.before){pastInk.push(pen.before);futureInk.length=0}dot=pen=null;redraw();onChange();return}
   if(e.type!=='pointercancel'&&!pen.erase&&knock())return;
   if(stroke&&!pen.erase&&!pen.line&&e.type!=='pointercancel'&&isScrub(stroke)){const n=cutOut(stroke);
     if(n.length!==ink.length||n.some((s,i)=>s!==ink[i])){pastInk.push(pen.before,[...pen.before,tag(stroke,pen.k)]);futureInk.length=0;ink=n;stroke=null;pen=null;redraw();onChange();return}}
@@ -147,14 +169,17 @@ const lift=e=>{if(!pen||pen.id!==e.pointerId)return;clearTimeout(still);
 for(const t of['pointerup','pointercancel'])cv.addEventListener(t,e=>{touches.delete(e.pointerId);lift(e)});
 for(const t of['touchstart','touchmove'])cv.addEventListener(t,e=>e.preventDefault(),{passive:false});
 function setFinger(v){finger=v;onFinger(v)}
-const step=(from,to)=>{if(!from.length||pen)return;to.push(ink);ink=from.pop();redraw();onChange()};
+const step=(from,to)=>{if(!from.length||pen)return;choose([]);to.push(ink);ink=from.pop();redraw();onChange()};
 return{
   size:sizeInk,
   get data(){return ink},
-  load(a){clearTimeout(still);pen=null;stroke=null;pastInk.length=futureInk.length=0;ink=a;redraw()},
-  set(k,v){if(k==='ptool')ptool=v;if(k==='width')pw=+v;if(k==='color')color=INKS[v]?+v:0;if(k==='fix')fix=v;if(k==='join')join=v;if(k==='scrub')scrub=v;if(k==='dbl')dbl=v},
+  load(a){clearTimeout(still);choose([]);pen=null;stroke=null;pastInk.length=futureInk.length=0;ink=a;redraw()},
+  set(k,v){if(k==='ptool'){ptool=v;if(sel.size){choose([]);redraw()}}if(k==='width')pw=+v;if(k==='color')color=INKS[v]?+v:0;if(k==='fix')fix=v;if(k==='join')join=v;if(k==='scrub')scrub=v;if(k==='dbl')dbl=v},
   setFinger,
-  clear(){if(!ink.length)return;pastInk.push(ink);futureInk.length=0;ink=[];redraw();onChange()},
+  /* 選んだ線を消す、少しずらして複製する */
+  cut(){if(!sel.size||pen)return;pastInk.push(ink);futureInk.length=0;ink=ink.filter((_,i)=>!sel.has(i));choose([]);redraw();onChange()},
+  copy(){if(!sel.size||pen)return;pastInk.push(ink);futureInk.length=0;const n=ink.length,[a,b,c,d]=area(),x=c+26<W?26:-26,y=d+26<H?26:-26;ink=[...ink,...[...sel].map(i=>shift(ink[i],x,y))];choose(ink.slice(n).map((_,i)=>n+i));redraw();onChange()},
+  clear(){if(!ink.length)return;choose([]);pastInk.push(ink);futureInk.length=0;ink=[];redraw();onChange()},
   undo(){step(pastInk,futureInk)},redo(){step(futureInk,pastInk)},
   get canUndo(){return pastInk.length>0},get canRedo(){return futureInk.length>0}};
 }

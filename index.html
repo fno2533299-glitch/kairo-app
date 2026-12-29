@@ -36,10 +36,11 @@
       <button data-v="move" aria-pressed="true">動かす</button><button data-v="wire" aria-pressed="false">線を引く</button><button data-v="pin" aria-pressed="false">足を調べる、札を付ける</button>
     </div>
     <button id="sFit">全体を表示</button>
+    <button id="sUnder" class="tog" aria-pressed="false">下書き</button><button id="sAlign" hidden>この画面に合わせる</button>
     <span class="gap"></span>
     <button data-set>設定</button>
   </div>
-  <div id="sheet"><svg role="img" aria-label="製作用回路図"><g class="w"></g></svg><div id="sTip" class="tip" hidden></div></div>
+  <div id="sheet"><svg role="img" aria-label="製作用回路図"><g class="u"></g><g class="w"></g></svg><div id="sTip" class="tip" hidden></div></div>
   <div class="bar foot">
     <span id="sMsg" class="msg" aria-live="polite"></span>
     <span id="sPart" class="grp" hidden><label>記号 <input id="sRef" class="ref" maxlength="8" autocomplete="off" autocapitalize="characters"></label><button id="sRot">90度回転</button><button id="sDel">削除</button></span>
@@ -113,7 +114,7 @@
 <section id="pen" hidden>
   <div class="bar flat">
     <div class="seg" id="ptool">
-      <button data-v="pen" aria-pressed="true">ペン</button><button data-v="mark" aria-pressed="false" aria-label="蛍光ペン">蛍光</button><button data-v="erase" aria-pressed="false" aria-label="消しゴム">消す</button><button data-v="move" aria-pressed="false">ずらす</button>
+      <button data-v="pen" aria-pressed="true">ペン</button><button data-v="mark" aria-pressed="false" aria-label="蛍光ペン">蛍光</button><button data-v="erase" aria-pressed="false" aria-label="消しゴム">消す</button><button data-v="move" aria-pressed="false">ずらす</button><button data-v="lasso" aria-pressed="false">囲む</button>
     </div>
     <span class="sw" id="col" role="group" aria-label="色"></span>
     <div class="seg" id="width" role="group" aria-label="太さ">
@@ -124,7 +125,7 @@
     <button id="clear">全部消す</button>
     <button data-set>設定</button>
   </div>
-  <div id="paper"><canvas id="cv" aria-label="手書きの用紙"></canvas><div id="hist"><button id="undo2">戻す</button><button id="redo2">やり直す</button></div></div>
+  <div id="paper"><canvas id="cv" aria-label="手書きの用紙"></canvas><div id="lbar" hidden><button id="lCopy">複製</button><button id="lCut">削除</button></div><div id="hist"><button id="undo2">戻す</button><button id="redo2">やり直す</button></div></div>
 </section>
 
 <dialog id="dParts" aria-labelledby="hParts">
@@ -186,6 +187,7 @@
     <label>近くに置く部品（mm）<input id="uNear" type="number" inputmode="numeric" min="2" max="200"></label>
     <label>ゲートの配線（mm）<input id="uGate" type="number" inputmode="numeric" min="5" max="300"></label>
     <p class="wide">決まった基準ではなく、見直すきっかけにする値です。</p>
+    <div class="wide acts"><button data-calc>目安を計算する</button></div>
     <h3 class="wide">手書き</h3>
     <label class="wide">用紙の上の「戻す」<select id="uHist"><option value="left">左下に置く</option><option value="right">右下に置く</option><option value="none">置かない</option></select></label>
     <label class="wide ck"><input id="uDbl" type="checkbox">線のない所を、ペンで2回トントンと突くと戻す</label>
@@ -203,7 +205,7 @@
 </dialog>
 
 <dialog id="dFile" class="slim" aria-labelledby="hFile">
-  <div class="dh"><h2 id="hFile">ファイル</h2><button data-close>閉じる</button></div>
+  <div class="dh"><h2 id="hFile">ファイル</h2><button id="help">使い方</button><button data-close>閉じる</button></div>
   <div class="db">
     <p>回路と部品は、この端末のブラウザの中に自動で保存されます。ブラウザのデータを消すと一緒に消えるので、区切りの良いところで書き出してください。</p>
     <div class="acts"><button id="fOne" class="go">この回路を書き出す</button><button id="fAll">全部を書き出す</button><button id="fCopy">文字としてコピー</button></div>
@@ -234,7 +236,23 @@
 
 <dialog id="dCheck" class="slim" aria-labelledby="hCheck">
   <div class="dh"><h2 id="hCheck">確認</h2><button data-close>閉じる</button></div>
-  <div class="db"><p id="kNote"></p><div id="kList"></div></div>
+  <div class="db"><p id="kNote"></p><div class="acts"><button data-calc>目安を計算する</button></div><div id="kList"></div></div>
+</dialog>
+
+<dialog id="dCalc" class="slim" aria-labelledby="hCalc">
+  <div class="dh"><h2 id="hCalc">目安を計算する</h2><button data-close>閉じる</button></div>
+  <div class="db">
+    <p>スイッチングの速さと電流から、配線の長さと太さの目安を出します。どれも概算です。</p>
+    <div class="form" id="qIn"></div>
+    <div id="qOut"></div>
+    <div class="acts"><button id="qUse" class="go">この長さを「確認」の目安にする</button></div>
+    <p id="qMsg" role="status"></p>
+  </div>
+</dialog>
+
+<dialog id="dHelp" class="slim" aria-labelledby="hHelp">
+  <div class="dh"><h2 id="hHelp">使い方</h2><button data-close>閉じる</button></div>
+  <div class="db"><h3>この回路の進み具合</h3><div id="hSteps"></div><h3>説明書</h3><div id="hText"></div></div>
 </dialog>
 
 <dialog id="dAsk" class="slim"><div class="db"><p id="askT"></p><div class="acts"><button id="askY" class="go"></button><button data-close>やめる</button></div></div></dialog>

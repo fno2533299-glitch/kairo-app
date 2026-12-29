@@ -3,7 +3,8 @@
 import {feet,PITCH} from './parts.js';
 import {cells} from './wires.js';
 import {union,nets,pinsOf,over} from './sch.js';
-export const KIND={short:'ショート',extra:'回路図にないつながり',miss:'つなぎ忘れ',part:'部品',verify:'足の並びの照合',near:'並べ方の注意',open:'つないでいない足',look:'回路図の見直し'};
+import {readNote,J,nice} from './calc.js';
+export const KIND={short:'ショート',extra:'回路図にないつながり',miss:'つなぎ忘れ',part:'部品',verify:'足の並びの照合',near:'並べ方と線の注意',open:'つないでいない足',look:'回路図の見直し'};
 export const plug=t=>t.mark==='entry'||/^(TB|CN|J)$/.test(t.pre);                    /* 端子台やピンヘッダ：基板の外とつながる所 */
 /* 目安の長さ（mm）。設定で変えられる */
 export const LIM={near:10,gate:30};
@@ -72,6 +73,9 @@ export function check(S,T,lim=LIM){
       if(T(q.p).pre==='U')put(d.mm,[{p,i},q],d.t);
       else if(T(q.p).pre==='R'&&T(q.p).pins.length===2)for(const r of group.get(net(q.p.k,1-q.i)))if(T(r.p).pre==='U'&&!/^(gnd|vss|vee|vcc|vdd)$/i.test(T(r.p).pins[r.i].n)){const e=far(q.p,1-q.i,r.p,r.i);if(e)put(d.mm+e.mm,[{p,i},q,{p:q.p,i:1-q.i},r],d.t===e.t?d.t:'直線を含めて')}}
     if(best&&best.mm>lim.gate+.5){const r=best.a.at(-1);add('near',`${r.p.ref} から ${p.ref} のゲートまで、${best.t}${R(best.mm)} mmあります（目安${lim.gate} mm以内）。長いと、スイッチングのときにゲートの電圧が振動しやすくなります`,best.a,'board')}});
+
+  /* 線のメモに太さと電流が両方あれば、細すぎないかを見る */
+  for(const w of sch.wires){const q=readNote(w.note);if(q.mm2&&q.A&&q.A>q.mm2*J*1.001){const a=[w.a,w.b].filter(e=>e?.p).map(e=>({p:inS.get(e.p),i:e.i}));add('near',`${a.length?some(a)+'の':''}線は${nice(q.mm2)} mm²で、${nice(q.A)} Aには細めです。目安は${nice(q.A/J)} mm²以上です（1 mm²あたり${J} Aで計算）`,a,'sch',w.pts[Math.floor(w.pts.length/2)])}}
 
   /* 回路図そのもの */
   for(const p of sch.parts)T(p).pins.forEach((_,i)=>{const a=group.get(net(p.k,i)),q={p,i},g=tag.get(p.k+':'+i);

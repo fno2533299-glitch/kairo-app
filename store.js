@@ -36,7 +36,8 @@ export function cleanBlock(b,lib){if(!b||typeof b!=='object')return null;const n
 export function cleanDoc(d,lib){
   if(!d||typeof d!=='object')return null;const board=cleanBoard(d.board),parts=cleanParts(d.parts,lib),wires=cleanWires(d.wires,(x,y)=>hasHole(board,x,y));
   const done={};for(const[k,v]of Object.entries(d.done&&typeof d.done==='object'?d.done:{}).slice(0,3000))if(typeof v==='string')done[k.slice(0,40)]=v.slice(0,300);
-  return{id:String(d.id||uid()).slice(0,60),name:String(d.name||'名前のない回路').slice(0,60),board,time:int(d.time,0,9e15,Date.now()),
+  const u=d.under,under=u&&[u.k,u.x,u.y].every(Number.isFinite)&&u.k>0?{under:{on:!!u.on,k:u.k,x:u.x,y:u.y}}:{};
+  return{...under,id:String(d.id||uid()).slice(0,60),name:String(d.name||'名前のない回路').slice(0,60),board,time:int(d.time,0,9e15,Date.now()),
     parts,wires,groups:cleanGroups(d.groups,[...parts,...wires]),sch:cleanSch(d.sch,lib,uid),done,
     ink:(Array.isArray(d.ink)?d.ink:[]).filter(s=>Array.isArray(s)&&s.length&&s.every(q=>Array.isArray(q)&&q.length>2&&q.every(Number.isFinite)))};
 }

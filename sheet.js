@@ -3,16 +3,25 @@
 import {U,esc,draw as partSVG} from './parts.js';
 import {WCOL} from './wires.js';
 import * as K from './sch.js';
+import {INKS,hi,kind} from './slide.js';
 const $=i=>document.getElementById(i),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 export function createSheet(h){
-  const el=$('sheet'),g=el.querySelector('.w'),V={s:13,cx:20,cy:13};let tool='move',sel=null,pin=null,spot=[],zoomed=false,act=null,pinch=null,draft=null;const ptr=new Map();
+  const el=$('sheet'),g=el.querySelector('.w'),ug=el.querySelector('.u'),V={s:13,cx:20,cy:13};let tool='move',sel=null,pin=null,spot=[],zoomed=false,act=null,pinch=null,draft=null;const ptr=new Map();
   const s=()=>h.S().sch,T=h.T,part=k=>s().parts.find(p=>p.k===k),wire=k=>s().wires.find(w=>w.k===k),pins=p=>K.pinsOf(T(p),p);
   const same=(a,b)=>a&&b&&a.p===b.p&&a.i===b.i;
 
   /* ---------- 見る場所 ---------- */
-  function place(){const w=el.clientWidth,H=el.clientHeight;if(!w)return;g.setAttribute('transform',`translate(${w/2},${H/2}) scale(${V.s/U}) translate(${-V.cx*U},${-V.cy*U})`);
+  function place(){const w=el.clientWidth,H=el.clientHeight;if(!w)return;const at=`translate(${w/2},${H/2}) scale(${V.s/U}) translate(${-V.cx*U},${-V.cy*U})`,n=h.under?.();g.setAttribute('transform',at);if(n)ug.setAttribute('transform',`${at} translate(${n.x*U},${n.y*U}) scale(${n.k*U})`);
     const z=V.s*(V.s<9?4:2);el.style.backgroundSize=`${z}px ${z}px`;el.style.backgroundPosition=`${w/2-V.cx*V.s}px ${H/2-V.cy*V.s}px`}
-  function extent(){const a=[...s().parts.map(p=>K.boxOf(T(p),p)),...s().wires.flatMap(w=>w.pts.map(q=>[...q,...q]))];return a.length?[Math.min(...a.map(b=>b[0]))-3,Math.min(...a.map(b=>b[1]))-4,Math.max(...a.map(b=>b[2]))+3,Math.max(...a.map(b=>b[3]))+3]:[0,0,48,30]}
+  function extent(){const a=[...s().parts.map(p=>K.boxOf(T(p),p)),...s().wires.flatMap(w=>w.pts.map(q=>[...q,...q]))],n=h.under?.(),i=n&&inkBox();if(i)a.push([n.x+i[0]*n.k,n.y+i[1]*n.k,n.x+i[2]*n.k,n.y+i[3]*n.k]);return a.length?[Math.min(...a.map(b=>b[0]))-3,Math.min(...a.map(b=>b[1]))-4,Math.max(...a.map(b=>b[2]))+3,Math.max(...a.map(b=>b[3]))+3]:[0,0,48,30]}
+  /* ---------- 手書きの下書きを、下に薄く敷く ---------- */
+  function inkBox(){let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const s of h.ink())for(const p of s){a=Math.min(a,p[0]);b=Math.min(b,p[1]);c=Math.max(c,p[0]);d=Math.max(d,p[1])}return a<=c?[a,b,c,d]:null}
+  function under(){const n=h.under(),on=!!n;$('sUnder').setAttribute('aria-pressed',on);$('sAlign').hidden=!on;
+    ug.innerHTML=on?h.ink().map(s=>{const w=s.reduce((a,p)=>a+p[2],0)/s.length,m=hi(kind(s));return`<path d="M${s.map(p=>`${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('L')}${s.length<2?'h.1':''}" fill="none" stroke="${INKS[kind(s)][1]}" stroke-width="${w.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" opacity="${m?.18:.38}"/>`}).join(''):'';place()}
+  /* いま見えている範囲いっぱいに置く */
+  function align(){const b=inkBox();if(!b)return null;const w=el.clientWidth/V.s,H=el.clientHeight/V.s,k=Math.min(w*.9/Math.max(b[2]-b[0],60),H*.86/Math.max(b[3]-b[1],60));return{on:true,k,x:V.cx-(b[0]+b[2])/2*k,y:V.cy-(b[1]+b[3])/2*k}}
+  $('sUnder').onclick=()=>{const n=h.under();if(n){h.setUnder({...n,on:false});under();return}const o=h.under(true),v=o?{...o,on:true}:align();if(!v||!h.ink().length){draw();$('sMsg').textContent='まだ手書きがありません。「手書き」で下書きを書くと、ここに薄く敷けます';return}h.setUnder(v);under()};
+  $('sAlign').onclick=()=>{const v=align();if(v){h.setUnder(v);under()}};
   function look([a,b,c,d],max=22){V.s=clamp(Math.min(el.clientWidth/(c-a),el.clientHeight/(d-b)),3,max);V.cx=(a+c)/2;V.cy=(b+d)/2;place()}
   function fit(){look(extent());zoomed=false}
 
@@ -139,7 +148,7 @@ export function createSheet(h){
   function seat(p,x,y){const o=s().parts.map(q=>K.boxOf(T(q),q)),b=K.boxOf(T(p),{...p,x:0,y:0}),mx=7,my=6;let r=null,d=1e9;
     for(let j=-70;j<=70;j+=1)for(let i=-90;i<=90;i+=1){const e=Math.hypot(i,j*1.3);if(e>=d)continue;const X=x+i,Y=y+j;if(!o.some(q=>X+b[0]-mx<q[2]&&X+b[2]+mx>q[0]&&Y+b[1]-my<q[3]&&Y+b[3]+my>q[1])){d=e;r=[X,Y]}}
     [p.x,p.y]=r||[x,y];return p}
-  return{draw,place,V,get zoomed(){return zoomed},set zoomed(v){zoomed=v},fit,setTool,key(e){if(!sel)return;if(e.key==='Delete'||e.key==='Backspace')kill();else if(e.key==='r'&&sel.p)$('sRot').click()},
+  return{draw,place,V,under,get zoomed(){return zoomed},set zoomed(v){zoomed=v},fit,setTool,key(e){if(!sel)return;if(e.key==='Delete'||e.key==='Backspace')kill();else if(e.key==='r'&&sel.p)$('sRot').click()},
     size(){zoomed?place():fit()},reset(){sel=pin=act=draft=null;spot=[];zoomed=false},
     add(p){const b=K.boxOf(T(p),{...p,x:0,y:0});edit(q=>{q.parts.push(seat(p,Math.round(V.cx-(b[0]+b[2])/2),Math.round(V.cy-(b[1]+b[3])/2)))});sel={p:p.k};{const c=K.boxOf(T(p),part(p.k)),w=el.clientWidth/V.s/2,H=el.clientHeight/V.s/2;if(c[0]<V.cx-w||c[2]>V.cx+w||c[1]-3<V.cy-H||c[3]>V.cy+H)fit()}if(tool!=='move')setTool('move');else draw();h.play('put')},
     /* 基板にある部品をまとめて持ってくる。並びは基板に合わせ、間を広げる */
