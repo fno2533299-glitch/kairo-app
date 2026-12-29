@@ -10,8 +10,9 @@ export const M=2;
 const same=(a,b)=>a[0]===b[0]&&a[1]===b[1],cp=p=>[p[0],p[1]];
 export const empty=()=>({parts:[],wires:[],tags:[]});
 /* 部品の足と外形（方眼の座標） */
-export const pinsOf=(t,p)=>feet(t,{...p,x:0,y:0}).map(f=>({x:p.x+f.x*M,y:p.y+f.y*M,no:f.no,name:f.name}));
-export const boxOf=(t,p)=>{const[a,b,c,d]=box(t,{...p,x:0,y:0});return[p.x+a*M,p.y+b*M,p.x+c*M,p.y+d*M]};
+/* 自分で足と外形を計算できる種類（レポート用の記号）は、それを使う */
+export const pinsOf=(t,p)=>t.feet?t.feet(p):feet(t,{...p,x:0,y:0}).map(f=>({x:p.x+f.x*M,y:p.y+f.y*M,no:f.no,name:f.name}));
+export const boxOf=(t,p)=>{if(t.area)return t.area(p);const[a,b,c,d]=box(t,{...p,x:0,y:0});return[p.x+a*M,p.y+b*M,p.x+c*M,p.y+d*M]};
 
 /* ---------- 線の形 ---------- */
 export function tidy(v){
@@ -65,6 +66,8 @@ export function movePart(s,k,dx,dy,T){
   s=structuredClone(s);const p=s.parts.find(p=>p.k===k);p.x+=dx;p.y+=dy;
   for(const w of s.wires)if(w.a?.p===k&&w.b?.p===k)w.pts=w.pts.map(q=>[q[0]+dx,q[1]+dy]);
   return sync(s,T)}
+/* 同じことを、元のデータを書き換えずに手早く行う（たくさんの置き方を試すとき用） */
+export function shiftPart(s,k,dx,dy,T){return sync({parts:s.parts.map(p=>p.k===k?{...p,x:p.x+dx,y:p.y+dy}:p),wires:s.wires.map(w=>({...w,pts:w.a?.p===k&&w.b?.p===k?w.pts.map(q=>[q[0]+dx,q[1]+dy]):w.pts})),tags:s.tags},T)}
 /* 線の i 番目の辺を、辺と直角にずらす。端は元の足に残す */
 export function moveSeg(s,k,i,dx,dy){
   s=structuredClone(s);const w=s.wires.find(w=>w.k===k),v=w.pts,h=v[i][1]===v[i+1][1],d=h?[0,dy]:[dx,0],o=v.map((p,m)=>m===i||m===i+1?[p[0]+d[0],p[1]+d[1]]:cp(p));
@@ -82,11 +85,11 @@ export function nets(s){const u=union();
 
 /* ---------- 読み込みの確認 ---------- */
 const int=(v,d)=>Number.isFinite(+v)?Math.min(600,Math.max(-600,Math.round(+v))):d,str=(v,n)=>String(v??'').slice(0,n);
-export function clean(s,lib,uid){
+export function clean(s,lib,uid,own){
   if(!s||typeof s!=='object')return empty();const seen=new Set();
   const parts=(Array.isArray(s.parts)?s.parts:[]).filter(p=>p&&lib[p.t]).slice(0,500).map(p=>{let k=str(p.k||uid(),40);if(seen.has(k))k=uid();seen.add(k);return{k,ref:str(p.ref,8),t:p.t,x:int(p.x,0),y:int(p.y,0),r:((int(p.r,0)%4)+4)%4}});
   const end=q=>q&&typeof q==='object'?q.w?{w:str(q.w,40)}:q.p?{p:str(q.p,40),i:int(q.i,0)}:null:null,ks=new Set();
   const wires=(Array.isArray(s.wires)?s.wires:[]).slice(0,2000).map(w=>{if(!Array.isArray(w?.pts)||w.pts.length<2)return null;const pts=w.pts.slice(0,60).map(q=>[int(q?.[0],0),int(q?.[1],0)]);for(let i=1;i<pts.length;i++)if(pts[i][0]!==pts[i-1][0]&&pts[i][1]!==pts[i-1][1])return null;
     let k=str(w.k||uid(),40);if(ks.has(k))k=uid();ks.add(k);return{k,a:end(w.a),b:end(w.b),pts,color:WCOL[w.color]?w.color:'黒',...(w.note?{note:str(w.note,30)}:{}),...(w.near?{near:true}:{})}}).filter(Boolean);
   const tg=new Set(),tags=(Array.isArray(s.tags)?s.tags:[]).map(g=>g?.p?{p:str(g.p,40),i:int(g.i,0),...(g.nc?{nc:true}:{name:str(g.name,12)})}:null).filter(g=>{if(!g||!g.nc&&!g.name||tg.has(g.p+':'+g.i))return false;tg.add(g.p+':'+g.i);return true});
-  return sync({parts,wires,tags},p=>lib[p.t])}
+  return own?sync({parts:own.parts,wires,tags:[]},own.T):sync({parts,wires,tags},p=>lib[p.t])}

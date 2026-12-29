@@ -18,7 +18,7 @@
 <header class="bar">
   <button id="cname" class="name" title="回路の切り替えと名前"></button>
   <div class="seg" id="tabs">
-    <button data-v="sch" aria-pressed="false">回路図</button><button data-v="board" aria-pressed="true">基板</button><button data-v="solder" aria-pressed="false">はんだ</button><button data-v="pen" aria-pressed="false">手書き</button>
+    <button data-v="sch" aria-pressed="false">回路図</button><button data-v="board" aria-pressed="true">基板</button><button data-v="solder" aria-pressed="false">はんだ</button><button data-v="pen" aria-pressed="false">手書き</button><button data-v="rep" aria-pressed="false">レポート</button>
   </div>
   <button id="chk">確認</button>
   <span class="gap"></span>
@@ -109,6 +109,23 @@
     <div id="dlist"></div>
   </div>
   <div class="bar foot"><span id="dmsg" class="msg" aria-live="polite"></span><span class="gap"></span><button id="dnext" class="go"></button></div>
+</section>
+
+<section id="rep" hidden>
+  <div class="bar flat" id="rBar">
+    <button id="rPlace" class="go">記号を置く</button>
+    <div class="seg" id="rTool"><button data-v="move" aria-pressed="true">動かす</button><button data-v="wire" aria-pressed="false">線を引く</button></div>
+    <button id="rFit">全体を表示</button><button id="rTidy">自動で整える</button><button id="rCmp">回路図と比べる</button>
+    <span class="gap"></span>
+    <button id="rOut">書き出す</button>
+  </div>
+  <div id="fsheet"><svg role="img" aria-label="レポート用回路図"><g class="w"></g></svg><div id="rSize" hidden></div>
+    <div id="rNone"><p>製作用の回路図を写して、レポート用の図を作ります。部品は記号に変わります。写したあとは別の図なので、片方を直しても、もう片方は変わりません。</p><div class="acts"><button id="rMake" class="go">回路図から作る</button><button id="rBlank">白紙から始める</button></div><p id="rNoneMsg" role="status"></p></div></div>
+  <div class="bar foot">
+    <span id="rMsg" class="msg" aria-live="polite"></span>
+    <span id="rPart" class="grp" hidden><label>名前 <input id="rRef" maxlength="60" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label><label id="rValL">値 <input id="rVal" maxlength="60" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label><input id="rPins" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="足の名前（左 | 右）"><button id="rRot">90度回転</button><button id="rFlip">左右反転</button><span id="rLen" class="grp"><button id="rShort">短く</button><button id="rLong">長く</button></span><button id="rKind">記号を変える</button><button id="rDel">削除</button></span>
+    <span id="rWire" class="grp" hidden><button id="rCut">線を削除</button></span>
+  </div>
 </section>
 
 <section id="pen" hidden>
@@ -253,6 +270,33 @@
 <dialog id="dHelp" class="slim" aria-labelledby="hHelp">
   <div class="dh"><h2 id="hHelp">使い方</h2><button data-close>閉じる</button></div>
   <div class="db"><h3>この回路の進み具合</h3><div id="hSteps"></div><h3>説明書</h3><div id="hText"></div></div>
+</dialog>
+
+<dialog id="dSym" aria-labelledby="hSym">
+  <div class="dh"><h2 id="hSym">記号を置く</h2><button data-close>閉じる</button></div>
+  <div class="db"><p>形はJIS C 0617を手本にしています。提出する前に、規格と見比べてください。</p><div id="symCards" class="cards"></div></div>
+</dialog>
+
+<dialog id="dCmp" class="slim" aria-labelledby="hCmp">
+  <div class="dh"><h2 id="hCmp">回路図と比べる</h2><button data-close>閉じる</button></div>
+  <div class="db"><p id="cNote"></p><div id="cmpList"></div><div class="acts"><button id="cRemake">回路図から作り直す</button></div></div>
+</dialog>
+
+<dialog id="dExp" class="slim" aria-labelledby="hExp">
+  <div class="dh"><h2 id="hExp">図を書き出す</h2><button data-close>閉じる</button></div>
+  <div class="db">
+    <p id="xSize"></p>
+    <div class="acts"><button data-out="eps" class="go">EPSで書き出す</button><button data-out="pdf">PDFで書き出す</button><button data-out="svg">SVGで書き出す</button><button id="xTex">LaTeXの文をコピー</button></div>
+    <p id="xMsg" role="status"></p>
+    <h3>全部の図で同じにする設定</h3>
+    <div class="form">
+      <label>文字の大きさ<select id="xPt"><option value="9">9 pt</option><option value="10">10 pt</option><option value="11">11 pt</option><option value="12">12 pt</option></select></label>
+      <label>線の太さ<select id="xLw"><option value="0.2">0.2 mm</option><option value="0.25">0.25 mm</option><option value="0.35">0.35 mm</option><option value="0.5">0.5 mm</option></select></label>
+      <label>貼る場所の幅<select id="xWide"><option value="85">8.5 cm（2段組の片側）</option><option value="170">17 cm（2段にまたがる）</option></select></label>
+    </div>
+    <h3>文字の書き方</h3>
+    <ul class="how"><li><code>V_in = 12 V</code>：Vは斜体、inは下付きになります</li><li><code>470 uF</code>、<code>10 ohm</code>：µFとΩに直ります</li><li><code>V_{in, max}</code>：下付きに空白や記号を入れるとき</li><li><code>"Q"_1</code>：引用符の中は斜体にしません</li></ul>
+  </div>
 </dialog>
 
 <dialog id="dAsk" class="slim"><div class="db"><p id="askT"></p><div class="acts"><button id="askY" class="go"></button><button data-close>やめる</button></div></div></dialog>

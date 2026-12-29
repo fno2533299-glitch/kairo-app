@@ -2,6 +2,7 @@
 import {cleanType} from './parts.js';
 import {cleanWire} from './wires.js';
 import {clean as cleanSch} from './sch.js';
+import {cleanFig} from './figure.js';
 let db=null;
 const req=r=>new Promise((ok,ng)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(r.error)});
 export async function open(){
@@ -38,7 +39,7 @@ export function cleanDoc(d,lib){
   const done={};for(const[k,v]of Object.entries(d.done&&typeof d.done==='object'?d.done:{}).slice(0,3000))if(typeof v==='string')done[k.slice(0,40)]=v.slice(0,300);
   const u=d.under,under=u&&[u.k,u.x,u.y].every(Number.isFinite)&&u.k>0?{under:{on:!!u.on,k:u.k,x:u.x,y:u.y}}:{};
   return{...under,id:String(d.id||uid()).slice(0,60),name:String(d.name||'名前のない回路').slice(0,60),board,time:int(d.time,0,9e15,Date.now()),
-    parts,wires,groups:cleanGroups(d.groups,[...parts,...wires]),sch:cleanSch(d.sch,lib,uid),done,
+    parts,wires,groups:cleanGroups(d.groups,[...parts,...wires]),sch:cleanSch(d.sch,lib,uid),fig:cleanFig(d.fig,uid),done,
     ink:(Array.isArray(d.ink)?d.ink:[]).filter(s=>Array.isArray(s)&&s.length&&s.every(q=>Array.isArray(q)&&q.length>2&&q.every(Number.isFinite)))};
 }
 /* 書き出すファイルの中身。使っている部品の形も一緒に入れる。 */
@@ -55,7 +56,7 @@ export function unpack(text,docs,lib,blocks){
     else if(L[old]){map[old]=old;continue}
     map[old]=t.id;L[t.id]=t;types.push(t)}
   for(const raw of f.circuits){const d=cleanDoc({...raw,parts:re(raw?.parts),sch:{...raw?.sch,parts:re(raw?.sch?.parts)}},L);if(!d)continue;
-    const o=docs[d.id];if(o){if(JSON.stringify([o.name,o.board,o.parts,o.wires,o.groups,o.sch,o.ink.length])===JSON.stringify([d.name,d.board,d.parts,d.wires,d.groups,d.sch,d.ink.length])){same++;continue}d.id=uid();d.name=(d.name+'（読み込み）').slice(0,60)}
+    const o=docs[d.id];if(o){if(JSON.stringify([o.name,o.board,o.parts,o.wires,o.groups,o.sch,cleanFig(o.fig,uid),o.ink.length])===JSON.stringify([d.name,d.board,d.parts,d.wires,d.groups,d.sch,d.fig,d.ink.length])){same++;continue}d.id=uid();d.name=(d.name+'（読み込み）').slice(0,60)}
     out.push(d)}
   for(const raw of Array.isArray(f.blocks)?f.blocks:[]){const b=cleanBlock({...raw,parts:re(raw?.parts)},L);if(!b)continue;const o=blocks[b.id],z=v=>JSON.stringify([v.name,v.parts.map(({k,...p})=>p),v.wires.map(({k,...w})=>w)]);if(o){if(z(o)===z(b))continue;b.id=uid()}blk.push(b)}
   return{types,docs:out,blocks:blk,same};
