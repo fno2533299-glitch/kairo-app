@@ -7,6 +7,8 @@ import {plug} from './check.js';
 import {INKS,hi,kind} from './slide.js';
 import {layer,raw,viewer} from './paint.js';
 const $=i=>document.getElementById(i),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+/* 図の層。回路図の画面と、基板の横に出す回路図の両方で使う */
+export const layers=g=>Object.fromEntries(['parts','wires','mark','pins','note','top'].map(k=>{const q=document.createElementNS('http://www.w3.org/2000/svg','g');g.append(q);return[k,layer(q)]}));
 export function createSheet(h){
   const el=$('sheet'),g=el.querySelector('.w'),ug=el.querySelector('.u'),V={s:13,cx:20,cy:13};let tool='move',sel=null,pin=null,spot=[],zoomed=false,act=null,pinch=null,draft=null,box=null,todo=null;const ptr=new Map();
   const s=()=>h.S().sch,T=h.T,part=k=>s().parts.find(p=>p.k===k),wire=k=>s().wires.find(w=>w.k===k),pins=p=>K.pinsOf(T(p),p);
@@ -14,8 +16,8 @@ export function createSheet(h){
   /* sel = {p:部品} か {w:線} か {m:部品の組}。グループの部品は、いつも全部を一緒に選ぶ */
   const whole=k=>{const g=part(k)?.g,a=g?s().parts.filter(p=>p.g===g).map(p=>p.k):[k];return a},setSel=a=>{const m=new Set(a);sel=!m.size?null:m.size===1?{p:[...m][0]}:{m}},keys=()=>new Set(sel?.m||(sel?.p?[sel.p]:[])),has=k=>sel?.p===k||!!sel?.m?.has(k);
   /* todo = 次に触れる物を待っている：{near:部品} 近くに置く相手、{into:部品} 間に入れる線 */
-  const free=p=>T(p).pins.map((_,i)=>i).filter(i=>!K.wired(s(),p.k,i)&&!s().tags.some(g=>g.p===p.k&&g.i===i)),series=p=>T(p).pins.length===2&&!plug(T(p)),fits=p=>series(p)?free(p).length===2:plug(T(p))&&free(p).length>0;
-  const show=viewer(el,el.querySelector('svg'),g,(svg,x,y)=>{const z=V.s*(V.s<9?4:2);svg.style.backgroundSize=`${z}px ${z}px`;svg.style.backgroundPosition=`${x}px ${y}px`}),L=Object.fromEntries(['parts','wires','mark','pins','note','top'].map(k=>{const q=document.createElementNS('http://www.w3.org/2000/svg','g');g.append(q);return[k,layer(q)]}));
+  const free=p=>T(p).pins.map((_,i)=>i).filter(i=>!K.wired(s(),p.k,i)&&!s().tags.some(g=>g.p===p.k&&g.i===i)),series=p=>T(p).pins.length===2&&!plug(T(p)),fits=p=>series(p)?free(p).length===2:plug(T(p))&&free(p).length>0,next=()=>{const p=todo?.into&&part(todo.into);return p&&!series(p)?free(p).find(i=>!todo.skip.has(i))??null:null};
+  const show=viewer(el,el.querySelector('svg'),g,(svg,x,y)=>{const z=V.s*(V.s<9?4:2);svg.style.backgroundSize=`${z}px ${z}px`;svg.style.backgroundPosition=`${x}px ${y}px`}),L=layers(g);
 
   /* ---------- 見る場所 ---------- */
   function place(live){const w=el.clientWidth,H=el.clientHeight;if(!w)return;const n=h.under?.();if(n)ug.setAttribute('transform',`translate(${n.x*U},${n.y*U}) scale(${n.k*U})`);show(w/2-V.cx*V.s,H/2-V.cy*V.s,V.s/U,1,live)}
@@ -62,9 +64,9 @@ export function createSheet(h){
   /* 線の一番長い所に、メモを付ける */
   function wireNote(w){if(!w.note)return'';let m=-1,a;for(let i=1;i<w.pts.length;i++){const p=w.pts[i-1],q=w.pts[i],l=Math.abs(p[0]-q[0])+Math.abs(p[1]-q[1]);if(l>m){m=l;a=[p,q]}}
     const x=(a[0][0]+a[1][0])/2*U,y=(a[0][1]+a[1][1])/2*U,t=w.note;return`<text x="${x}" y="${y-6}" font-size="10" font-weight="700" fill="#14202b" stroke="#fff" stroke-width="3.4" stroke-linejoin="round" paint-order="stroke">${esc(t.trim())}</text>`}
-  function draw(){
-    const q=s();if(sel?.m)setSel([...sel.m].filter(part));if(sel?.p&&!part(sel.p)||sel?.w&&!wire(sel.w))sel=null;if(pin&&!part(pin.p))pin=null;
-    const net=pin?K.nets(q):null,mine=pin&&net(pin.p,pin.i),inn=sel?.m&&K.inner(q,sel.m),lit=w=>!!inn?.has(w.k)||!!net&&net.of(w.k)===mine;
+  /* 部品、線、名前を層 L に描く。選んだ線の区間を返す */
+  function paint(L,q){
+    const net=pin?K.nets(q):null,mine=pin&&net(pin.p,pin.i),inn=sel?.m&&!sel.off?K.inner(q,sel.m):null,lit=w=>!!inn?.has(w.k)||!!net&&net.of(w.k)===mine;
     const at=p=>`translate(${p.x*U},${p.y*U})`,zero=p=>({...p,x:0,y:0}),tags={};for(const g of q.tags)(tags[g.p]??='',tags[g.p]+=g.i+(g.nc?'-':':'+g.name)+'|');
     /* 部品と足は (0,0) に置いた絵を作っておき、動かすときは場所だけを変える */
     L.parts(q.parts.map(p=>{const on=has(p.k),t=T(p);return{k:p.k,sig:tid(t)+p.r+on,at:at(p),html:()=>partPic(p,on)}}));
@@ -74,7 +76,12 @@ export function createSheet(h){
     L.mark([raw('j',K.dots(q).map(p=>`<circle cx="${p[0]*U}" cy="${p[1]*U}" r="5" fill="#14202b"/>`).join('')+K.loose(q).map(({q:p})=>`<circle cx="${p[0]*U}" cy="${p[1]*U}" r="5" fill="#fff" stroke="var(--hot)" stroke-width="2.4"/>`).join('')),raw('d',draft?.pts?wirePic({pts:draft.pts,color:'赤'},true):'')]);
     L.pins(q.parts.map(p=>{const hit=net?pins(p).map((_,i)=>+(net(p.k,i)===mine)).join(''):'';return{k:p.k,sig:tid(T(p))+p.r+p.ref+has(p.k)+(tags[p.k]||'')+hit,at:at(p),html:()=>pinPic(zero(p),net,mine)+label(zero(p))}}));
     L.note([raw('near',(q.near||[]).map(([a,b])=>{const c=k=>{const b=K.boxOf(T(part(k)),part(k));return[(b[0]+b[2])/2*U,(b[1]+b[3])/2*U]},[x,y]=c(a),[X,Y]=c(b);return`<path d="M${x} ${y}L${X} ${Y}" stroke="#c2500b" stroke-width="2" stroke-dasharray="3 6" stroke-linecap="round"/>`+halo((x+X)/2,(y+Y)/2+3,'近く',9,'fill="#b3370f" font-weight="700"')}).join('')),...q.wires.filter(w=>w.note).map(w=>raw(w.k,wireNote(w)))]);
-    L.top([raw('h',run&&!act?.moved&&tool==='move'?[run[0],run.at(-1)].map(p=>`<circle cx="${p[0]*U}" cy="${p[1]*U}" r="10" fill="#fff" stroke="var(--hot)" stroke-width="4"/>`).join(''):''),raw('s',spot.map(([x,y])=>`<circle cx="${x*U}" cy="${y*U}" r="14" fill="none" stroke="var(--hot)" stroke-width="4"/>`).join('')+(draft?[draft.from,draft.to].filter(Boolean).map(e=>`<circle cx="${e.x*U}" cy="${e.y*U}" r="12" fill="none" stroke="var(--hot)" stroke-width="3"/>`).join(''):'')+
+    return run}
+  function draw(){
+    const q=s();if(sel?.m)setSel([...sel.m].filter(part));if(sel?.p&&!part(sel.p)||sel?.w&&!wire(sel.w))sel=null;if(pin&&!part(pin.p))pin=null;if(todo&&!part(todo.near||todo.into))todo=null;
+    const run=paint(L,q);
+    const wait=next(),ask=wait!==null?{p:todo.into,i:wait}:pin,eye=ask&&pins(part(ask.p))[ask.i];
+    L.top([raw('e',eye?`<circle cx="${eye.x*U}" cy="${eye.y*U}" r="13" fill="none" stroke="var(--hot)" stroke-width="3"/>`:''),raw('h',run&&!act?.moved&&tool==='move'?[run[0],run.at(-1)].map(p=>`<circle cx="${p[0]*U}" cy="${p[1]*U}" r="10" fill="#fff" stroke="var(--hot)" stroke-width="4"/>`).join(''):''),raw('s',spot.map(([x,y])=>`<circle cx="${x*U}" cy="${y*U}" r="14" fill="none" stroke="var(--hot)" stroke-width="4"/>`).join('')+(draft?[draft.from,draft.to].filter(Boolean).map(e=>`<circle cx="${e.x*U}" cy="${e.y*U}" r="12" fill="none" stroke="var(--hot)" stroke-width="3"/>`).join(''):'')+
       (box?`<rect x="${Math.min(box[0],box[2])*U}" y="${Math.min(box[1],box[3])*U}" width="${Math.abs(box[2]-box[0])*U}" height="${Math.abs(box[3]-box[1])*U}" fill="var(--hot)" fill-opacity=".12" stroke="var(--hot)" stroke-width="2" stroke-dasharray="8 5"/>`:''))]);
     bar()}
   /* 部品の種類ごとの番号。登録を直すと別の物になり、絵を作り直す */
@@ -82,20 +89,20 @@ export function createSheet(h){
   /* 下の帯 */
   function bar(){
     const p=sel?.p&&part(sel.p),w=sel?.w&&wire(sel.w),n=keys(),g=sel?.m&&[...sel.m].every(k=>part(k).g&&part(k).g===part([...sel.m][0]).g),show=(i,v)=>{$(i).hidden=!v},put=(i,v)=>{if(document.activeElement!==$(i))$(i).value=v};
-    show('sPart',!!p);show('sWire',!!w);show('sMany',n.size>0);show('sGrp',n.size>1&&!g);show('sUn',!!g);const pair=n.size===2&&[...n],on=pair&&paired(...pair);show('sNear',n.size===1||!!pair);$('sNear').textContent=on?'「近く」を外す':'近くに置く';show('sInto',!!p&&fits(p));show('sStop',!!todo);if(todo)for(const i of['sPart','sMany','sWire'])show(i,false);show('sPin',!!pin);
+    show('sPart',!!p);show('sWire',!!w);show('sMany',n.size>0);show('sGrp',n.size>1&&!g);show('sUn',!!g);const pair=n.size===2&&[...n],on=pair&&paired(...pair);show('sNear',n.size===1||!!pair);$('sNear').textContent=on?'「近く」を外す':'近くに置く';show('sInto',!!p&&fits(p));show('sStop',!!todo);show('sSkip',next()!==null);show('sSkipNc',next()!==null);show('sPins',!!p);if(todo)for(const i of['sPart','sMany','sWire'])show(i,false);show('sPin',!!pin);
     if(p)put('sRef',p.ref);
     if(w){put('sNote',w.note||'');$('sNear').setAttribute('aria-pressed',!!w.near);for(const b of $('sCol').children)b.setAttribute('aria-pressed',b.dataset.v===w.color)}
     let m='';const wait=todo&&part(todo.near||todo.into);
     if(pin){const q=part(pin.p),f=pins(q)[pin.i],n=K.nets(s()),mine=n(pin.p,pin.i),t=s().tags.find(g=>same(g,pin)),o=s().parts.flatMap(p=>pins(p).map((_,i)=>({p,i}))).filter(e=>n(e.p.k,e.i)===mine&&!(e.p.k===pin.p&&e.i===pin.i));
       m=`${q.ref}の${pin.i+1}番 ${f.name}　`+(o.length?`つながっている足：${o.map(e=>`${e.p.ref}の${e.i+1}番`).join('、')}`:'どこにもつながっていません');
-      put('sTag',t?.name||'');$('sNc').setAttribute('aria-pressed',!!t?.nc);
+      put('sTag',t?.name||'');$('sNc').setAttribute('aria-pressed',!!t?.nc);$('sNc').textContent=t?.nc?'未使用を外す':'未使用にする';$('sNc').disabled=!t?.nc&&K.wired(s(),pin.p,pin.i);
       const c={};for(const g of s().tags)if(g.name)c[g.name]=(c[g.name]||0)+1;const names=[...new Set([...Object.keys(c).sort((a,b)=>c[b]-c[a]),'GND','VCC'])].slice(0,4);$('sNames').innerHTML=names.map(v=>`<button data-n="${esc(v)}" aria-pressed="${t?.name===v}">${esc(v)}</button>`).join('')}
-    else if(wait)m=todo.near?`${wait.ref}の近くに置く相手の部品に触れてください`:series(wait)?`${wait.ref}を入れる線の、入れたい所に触れてください`:`${wait.ref}の${free(wait)[0]+1}番を通す線に触れてください`;
+    else if(wait)m=todo.near?`${wait.ref}の近くに置く相手の部品に触れてください`:series(wait)?`${wait.ref}を入れる線の、入れたい所に触れてください`:`${wait.ref}の${next()+1}番${pins(wait)[next()].name?` ${pins(wait)[next()].name}`:''}を通す線に触れてください`;
     else if(w)m='両端の丸を引くと付け替え';
     else if(p)m='';
     else if(n.size)m=g?`グループ（${n.size}個）`:`${n.size}個を選択中`;
     else if(tool==='multi')m='何もない所からドラッグして囲むか、1つずつ触れて選びます';
-    else m=tool==='wire'?'足から足へなぞると、縦と横の線になります。線の途中にもつなげます':tool==='pin'?'足に触れると、つながっている足を示します。札や「未使用」もここで付けます':s().parts.length?'部品をドラッグで移動、線はつかんでずらせます。2本指で拡大と移動':'左の一覧から部品を選ぶか、ここへ引き出します';
+    else m=tool==='wire'?'足から足へなぞると、縦と横の線になります。線の途中にもつなげます':tool==='pin'?'足に触れると、つながっている足を示します。「未使用」と札もここで付けます':s().parts.length?'部品をドラッグで移動、線はつかんでずらせます。2本指で拡大と移動':'左の一覧から部品を選ぶか、ここへ引き出します';
     $('sMsg').textContent=m}
 
   /* ---------- 触る ---------- */
@@ -148,9 +155,9 @@ export function createSheet(h){
       if(act.grip){if(act.moved&&!act.grip.to?.p&&!act.grip.to?.w){h.restore(act.before);sel=act.was;say='足か線の上で離すと付け替わります。つながりは元のままです'}
         else if(act.moved){const{e:n,k,to:c}=act.grip,w=wire(k);w[n?'b':'a']=c.p?{p:c.p,i:c.i}:c.w?{w:c.w}:null;sel={w:k,q:w.pts[0]};if(w.a?.p&&same(w.a,w.b))h.restore(act.before);else{K.mend(s());h.play(c.p||c.w?'join':'put')}h.commit(act.before)}}
       else if(todo&&!act.moved){const p=part(todo.near||todo.into);
-        if(!p)todo=null;
+        if(!p||todo.into&&!series(p)&&next()===null)todo=null;
         else if(todo.near){if(act.hit&&act.hit!==p.k){const k=act.hit;todo=null;pairUp(p.k,k);h.play('join');sel={p:p.k}}}
-        else if(act.on){const one=series(p),i=free(p)[0];if(K.insert(s(),act.on.w,[act.on.x,act.on.y],p,one?null:i,T)){h.commit(act.before);h.play('join')}if(one||!part(p.k)||!free(part(p.k)).length){todo=null;sel={p:p.k}}}}
+        else if(act.on){const one=series(p),i=next();if(K.insert(s(),act.on.w,[act.on.x,act.on.y],p,one?null:i,T)){h.commit(act.before);h.play('join')}if(one||next()===null)stop(p.k)}}
       else if(draft?.pts&&!(draft.from.p&&same(draft.from,draft.to))&&!(draft.from.w&&draft.from.w===draft.to.w)){const E=c=>c.p?{p:c.p,i:c.i}:c.w?{w:c.w}:null,k=h.uid();s().wires.push({k,a:E(draft.from),b:E(draft.to),pts:draft.pts,color:'黒'});K.mend(s());h.commit(act.before);h.play(draft.to.p||draft.to.w?'join':'put')}
       else if(act.base){if(act.moved){if(act.before!==h.snap()){const o=keys().size===1&&part([...keys()][0]);if(!(o&&slip(o))){if(keys().size)K.avoid(s(),keys(),T);K.mend(s());h.play('put')}}h.commit(act.before)}
         else if(tool==='multi'&&act.had){const o=new Set(whole(act.k));setSel([...keys()].filter(k=>!o.has(k)))}
@@ -188,7 +195,13 @@ export function createSheet(h){
   $('sCol').onclick=e=>{const b=e.target.closest('button');if(b)edit(q=>{sel.w=K.isolate(q,sel.w,sel.q);wire(sel.w).color=b.dataset.v;K.mend(q)})};
   $('sNote').onchange=e=>{const v=e.target.value.trim().slice(0,30),k=sel?.w;if(k)edit(q=>{const m=sel.w=K.isolate(q,k,sel.q),w=wire(m);if(v)w.note=v;else delete w.note;K.mend(q)})};
   $('sNear').onclick=()=>{const k=[...keys()];if(k.length===2)pairUp(...k);else{todo={near:k[0]};h.draw()}};
-  $('sInto').onclick=()=>{todo={into:sel.p};h.draw()};
+  const stop=k=>{todo=null;sel=k?{p:k}:sel};
+  $('sInto').onclick=()=>{todo={into:sel.p,skip:new Set()};h.draw()};
+  /* 足を1つ飛ばす。nc なら「未使用」の印も付ける */
+  const skip=nc=>{const k=todo?.into,i=next();if(i===null)return;if(nc)setTag({p:k,i},{nc:true});else todo.skip.add(i);if(next()===null)stop(k);h.draw()};
+  $('sSkip').onclick=()=>skip(false);$('sSkipNc').onclick=()=>skip(true);
+  /* 選んだ部品の、まだ何も決めていない足（なければ1番）の設定を開く */
+  $('sPins').onclick=()=>{const k=sel.p,f=free(part(k)),i=f.find(i=>pins(part(k))[i].name!=='未使用')??f[0]??0;setTool('pin');pin={p:k,i};h.draw()};
   $('sStop').onclick=()=>{todo=null;h.draw()};
   const setTag=(q,g)=>edit(s=>{s.tags=s.tags.filter(x=>!same(x,q));if(g)s.tags.push({p:q.p,i:q.i,...g})});
   $('sTag').onchange=e=>{const v=e.target.value.trim().slice(0,12);if(pin)setTag(pin,v?{name:v}:null)};
@@ -207,6 +220,8 @@ export function createSheet(h){
     /* 基板にある部品をまとめて持ってくる。並びは基板に合わせ、間を広げる */
     bring(a){const first=!s().parts.length,e=extent();edit(q=>{const y0=Math.min(...a.map(p=>p.y)),x0=Math.min(...a.map(p=>p.x));for(const p of a)q.parts.push(seat({k:p.k,ref:p.ref,t:p.t,r:p.r,x:0,y:0},(first?0:e[0]+3)+(p.x-x0)*3,(first?0:e[3]+3)+(p.y-y0)*3))});sel=null;fit()},
     /* 確認の一覧から、その場所を見せる */
-    show(a,q){sel=pin=null;spot=q?[q]:a.map(e=>{const p=part(e.p);return p&&pins(p)[e.i]}).filter(Boolean).map(f=>[f.x,f.y]);if(spot.length){const X=spot.map(p=>p[0]),Y=spot.map(p=>p[1]);look([Math.min(...X)-9,Math.min(...Y)-8,Math.max(...X)+9,Math.max(...Y)+8],20);zoomed=true}draw()},
-    say(t){$('sMsg').textContent=t}};
+    show(a,q,one){if(one&&part(a[0]?.p))setTool('pin');else if(tool==='pin'||tool==='wire')setTool('move');sel=pin=todo=null;if(one&&part(a[0]?.p))pin={p:a[0].p,i:a[0].i};spot=q?[q]:a.map(e=>{const p=part(e.p);return p&&pins(p)[e.i]}).filter(Boolean).map(f=>[f.x,f.y]);if(spot.length){const X=spot.map(p=>p[0]),Y=spot.map(p=>p[1]);look([Math.min(...X)-9,Math.min(...Y)-8,Math.max(...X)+9,Math.max(...Y)+8],20);zoomed=true}draw()},
+    say(t){$('sMsg').textContent=t},
+    /* 基板の横の回路図：選んだ部品の組 m と、調べている足 e を光らせて、層 L に描く */
+    mirror(L,m,e){const o=[sel,pin,draft];sel=m.size?{m,off:true}:null;pin=e&&part(e.p)?e:null;draft=null;try{paint(L,s())}finally{[sel,pin,draft]=o}},extent};
 }

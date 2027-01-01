@@ -48,6 +48,17 @@ svg text{font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;tex
 #sheet{flex:1;position:relative;overflow:hidden;touch-action:none}
 #sheet>svg{background-image:linear-gradient(#e3ebf0 1px,transparent 1px),linear-gradient(90deg,#e3ebf0 1px,transparent 1px)}
 #sheet>svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+#mini{position:relative;overflow:hidden;touch-action:none;background:#fff;flex:calc(var(--sp,.5)*100) 1 0}
+#mini:not([hidden])~.panes{flex:calc(100 - var(--sp,.5)*100) 1 0}
+#mini>svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+#mini b{position:absolute;left:8px;top:8px;padding:2px 8px;border-radius:8px;background:#0f2434cc;color:#fff;font-size:15px;pointer-events:none}
+#mini button{position:absolute;right:8px;top:8px;background:var(--bar);font-size:15px}
+#mini p{position:absolute;left:16px;right:16px;top:45%;text-align:center;color:#34434f}
+/* 境目の帯。引くと幅が変わる */
+#split{flex:none;width:18px;touch-action:none;cursor:col-resize;background:var(--bar);display:grid;place-items:center}
+#split::after{content:"";width:4px;height:44px;border-radius:2px;background:var(--sub)}
+#board .flat button{padding:0 10px}
+#auBar{width:100%;height:12px;accent-color:var(--hot)}
 #sNote{width:170px}#sTag{width:120px}
 .tog[aria-pressed=true],.tog [aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bar)}
 .grp{flex:none;display:flex;align-items:center;gap:8px}
@@ -155,7 +166,7 @@ code{font:15px ui-monospace,Menlo,monospace}
 
 dialog{border:0;border-radius:18px;padding:0;width:min(1000px,calc(100vw - 32px));height:min(720px,calc(100% - 32px));background:var(--bar);color:var(--ink);overflow:hidden}
 dialog[open]{display:flex;flex-direction:column}
-dialog.slim{width:min(600px,calc(100vw - 32px));height:auto;max-height:calc(100% - 32px)}
+dialog.slim{width:min(600px,calc(100vw - 32px));height:fit-content;max-height:calc(100% - 32px)}
 dialog::backdrop{background:#0b1c2a99}
 .dh{flex:none;display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)}
 h2{font-size:19px;margin:0;flex:1}
@@ -190,7 +201,7 @@ h3{font-size:16px;margin:8px 0 6px}
 .pick{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:14px;margin-bottom:12px}
 .pick input{height:auto;padding:10px}
 @media(max-width:1000px){.foot{height:112px;flex-wrap:wrap;align-content:center}#one,#wbar{flex:0 1 auto}}
-@media(max-width:900px){.work{flex-direction:column}#dview{flex:1.2}#dlist{border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:900px){#split{width:auto;height:18px;cursor:row-resize}#split::after{width:44px;height:4px}.work{flex-direction:column}#dview{flex:1.2}#dlist{border-left:0;border-top:1px solid var(--line)}}
 @media(max-width:700px){.foot{height:auto;min-height:112px}.grp{flex:0 1 auto;flex-wrap:wrap}.panes{flex-direction:column}.bar{padding:6px 16px;gap:6px}button{padding:0 10px}.name{max-width:180px}.two{grid-template-columns:minmax(0,1fr)}.two>:first-child{position:static}dialog{height:calc(100% - 24px)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media (min-width:1000px){header.bar{flex-wrap:nowrap}header.bar>:not(.name):not(.gap){flex:none}}

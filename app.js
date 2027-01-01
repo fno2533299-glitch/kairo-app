@@ -4,20 +4,22 @@ import * as store from './store.js';
 import {createInk,INKS} from './ink.js';
 import {createSound} from './sound.js';
 import {createSheet} from './sheet.js';
-import {sync,empty as emptySch} from './sch.js';
+import {sync,empty as emptySch,nets as schNets} from './sch.js';
 import {check,KIND} from './check.js';
 import {createSolder} from './solder.js';
 import {createFig} from './fig.js';
 import {layer,raw as same,viewer} from './paint.js';
+import {createMini} from './mini.js';
+import {arrange as autoPlace,goal} from './place.js';
 import {calc,nice,FIELDS,J} from './calc.js';
 import {GUIDE,steps} from './guide.js';
 import {report,askPart,readPart,fixAsk} from './ai.js';
-const VERSION='6.2.1';                                              /* 更新したら sw.js の V も同じにする */
+const VERSION='6.3.0';                                              /* 更新したら sw.js の V も同じにする */
 const $=i=>document.getElementById(i),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 
 /* ---------- データ ---------- */
 /* S = 戻す対象：{board, parts, wires, groups:{ブロックの番号: 名前}, sch:製作用回路図}。部品と線の g が同じ物は1つのブロック */
-let lib={},blocks={},docs={},doc=null,S=null,meta={cur:null,seen:[]},ui={dir:'h',swap:false,map:true,join:true,scrub:true,fix:'hold',width:'2.6',pc:0,mc:10,hist:'left',tap:true,snd:true,dbl:true,rat:true,near:10,gate:30,calc:FIELDS.map(f=>f[2]),pt:11,lw:.25,wide:85,shSch:true,shBoard:true,shRep:true};
+let lib={},blocks={},docs={},doc=null,S=null,meta={cur:null,seen:[]},ui={dir:'h',swap:false,map:true,join:true,scrub:true,fix:'hold',width:'2.6',pc:0,mc:10,hist:'left',tap:true,snd:true,dbl:true,rat:true,near:10,gate:30,calc:FIELDS.map(f=>f[2]),pt:11,lw:.25,wide:85,shSch:true,shBoard:true,shRep:true,mini:true,split:.5};
 let tab='board',tool='move',view='both',flip=false,sel=new Set(),pick=null,zoomed=false,wk='bare',wc='赤',draft=null,marquee=null,laps=[],lapAt=-1,spot=[];
 const V={s:20,cx:12.5,cy:7.5},past=[],future=[],snap=()=>JSON.stringify(S);
 const sound=createSound(),keepUi=()=>{meta.ui=ui;touch('meta')};
@@ -116,7 +118,7 @@ function draw(){
       spot.map(q=>ring(q[0],q[1],6.4,1.7)).join('')+net.map(q=>ring(q[0],q[1],5.6,1.8)).join('')+(pick&&tool==='pick'?ring(pick.x,pick.y,7,2.6):'')+(draft?ring(...draft.pts[0],6.4,2)+ring(...draft.pts.at(-1),6.4,2):'')+
       (marquee?`<rect x="${at(Math.min(marquee[0],marquee[2]))}" y="${at(Math.min(marquee[1],marquee[3]))}" width="${Math.abs(marquee[2]-marquee[0])*U}" height="${Math.abs(marquee[3]-marquee[1])*U}" fill="var(--hot)" fill-opacity=".14" stroke="var(--hot)" stroke-width="1.6" stroke-dasharray="5 3"/>`:''))]);
   }
-  drawMap();bar();buttons();
+  drawMap();mini.draw();bar();buttons();
 }
 /* 下の帯：いま選んでいる物に合わせて、使えるボタンだけを出す */
 function bar(){
@@ -182,7 +184,7 @@ for(const P of panes){
     ptr.set(e.pointerId,e);
     if(ptr.size===2){drop();pinch={P,m:mid()};later();return}
     if(ptr.size>2)return;
-    spot=[];warn='';const b=toBoard(P,e);act={P,id:e.pointerId,b,x:e.clientX,y:e.clientY,pen:e.pointerType==='pen',before:snap(),was:new Set(sel),laps:laps.length};
+    warn='';if(tool!=='wire'||!net){spot=[];net=null}const b=toBoard(P,e);             /* 回路図で示した足は、配線の間も出しておく */act={P,id:e.pointerId,b,x:e.clientX,y:e.clientY,pen:e.pointerType==='pen',before:snap(),was:new Set(sel),laps:laps.length};
     if(tool==='pick'){pick=choose(b);tip(e,pick)}
     else if(tool==='wire'){const q=choose(b);if(q){draft={k:'draft',kind:wk,color:wc,pts:[[q.x,q.y],[q.x,q.y]]};tip(e,q)}}
     else{const k=hit(b,(e.pointerType==='touch'?16:6)/V.s,P);act.cx=V.cx;act.cy=V.cy;
@@ -265,17 +267,39 @@ function corner(){const p=panes[1].el;if(!p.offsetWidth)return;$('face').style.t
 function arrange(save){$('panes').classList.toggle('v',ui.dir==='v');$('panes').classList.toggle('swap',ui.swap);if(save){meta.ui=ui;touch('meta')}corner();if(S)zoomed?place():fit()}
 $('swap').onclick=()=>{ui.swap=!ui.swap;arrange(true);if(view!=='both')seg('view','both')};
 /* 引く線の面が隠れていたら、両方を出す */
-function needSide(){if(S&&tool==='wire'&&(wk==='jump'?view==='back':view==='front'))seg('view','both')}
+function needSide(){if(S&&tool==='wire'&&(wk==='jump'?view==='back':view==='front'))seg('view',ui.mini?wk==='jump'?'front':'back':'both')}
 const sheet=createSheet({S:()=>S,T,snap,commit,restore(j){S=JSON.parse(j)},draw,uid:store.uid,play:k=>sound.play(k),rename,ref:(p,also)=>nextRef(T(p).pre,also),ink:()=>pen.data,under:all=>doc?.under&&(all||doc.under.on)?doc.under:null,setUnder(v){doc.under=v;docChanged()}});
+/* 基板の横の回路図。足や線に触れると、同じつながりの足を基板でも示す */
+let net=null;
+const mini=createMini({S:()=>S,T,extent:()=>sheet.extent(),mirror:(...a)=>sheet.mirror(...a),keys:()=>net||tool==='wire'||tool==='pick'?[]:sp().map(p=>p.k),
+  pin(){if(net)return net;const f=tool==='pick'&&pick&&footAt(pick.x,pick.y);return f?{p:f.part.k,i:f.no-1}:null},
+  tap(o){warn='';spot=[];net=pick=null;const k=o.part,p=k&&S.parts.find(p=>p.k===k);
+    if(o.pin){net=o.pin;const n=schNets(S.sch),z=n(net.p,net.i),a=S.sch.parts.flatMap(p=>T(p).pins.map((_,i)=>({p,i}))).filter(q=>n(q.p.k,q.i)===z);sel=new Set();pick=null;
+      spot=a.map(q=>{const b=S.parts.find(p=>p.k===q.p.k);return b&&fpins(b)[q.i]}).filter(Boolean).map(f=>[f.x,f.y]);const c=a.filter(q=>!T(q.p).out).length-spot.length;
+      warn=a.length<2?`${a[0].p.ref}の${a[0].i+1}番は、どこにもつながっていません`:`つながる足：${a.map(q=>`${q.p.ref}の${q.i+1}番`).join('、')}${c?`（${c}本は基板にまだありません）`:''}`;see(spot)}
+    else if(p){if(tool!=='move'&&tool!=='multi')seg('tool','move');if(tool==='move')sel=new Set();for(const q of whole(k))sel.add(q);see(fpins(p).map(f=>[f.x,f.y]))}
+    else if(k){const q=S.sch.parts.find(p=>p.k===k);sel=new Set();warn=T(q).out?`${q.ref}は、基板の外の部品です`:`${q.ref}は、まだ基板にありません。ここから基板へ引き出すと置けます`}
+    else sel=new Set();
+    draw()},
+  ghost(p){const d=document.createElement('div');d.id='pull';d.innerHTML=thumb(T(p));return d},
+  drop(p,at){const P=panes.find(P=>P.el.clientWidth&&inside(P.el,at));if(P)bring([p],toBoard(P,{clientX:at[0],clientY:at[1]}))}});
+/* 示した穴が画面の外なら、見える所まで動かす */
+function see(a){const P=panes.find(p=>p.el.clientWidth);if(!P||!a.length)return;const X=a.map(q=>q[0]+.5),Y=a.map(q=>q[1]+.5),w=P.el.clientWidth/V.s/2,h=P.el.clientHeight/V.s/2,b=[Math.min(...X),Math.min(...Y),Math.max(...X),Math.max(...Y)];
+  if(b[0]>V.cx-w&&b[2]<V.cx+w&&b[1]>V.cy-h&&b[3]<V.cy+h)return;if(b[2]-b[0]>2*w-2||b[3]-b[1]>2*h-2)return fit();V.cx=(b[0]+b[2])/2;V.cy=(b[1]+b[3])/2;zoomed=true;place()}
+function split(){const on=ui.mini;$('mini').hidden=$('split').hidden=!on;$('withSch').setAttribute('aria-pressed',on);$('sch').parentNode.style.setProperty('--sp',ui.split);if(on&&S){mini.size();mini.draw()}}
+$('withSch').onclick=()=>{ui.mini=!ui.mini;keepUi();split();if(ui.mini&&view==='both')seg('view',tool==='wire'&&wk!=='jump'?'back':'front');else if(!ui.mini&&view!=='both')seg('view','both')};
+{const el=$('split');let on=null;el.addEventListener('pointerdown',e=>{on=e.pointerId;try{el.setPointerCapture(on)}catch{}});
+  el.addEventListener('pointermove',e=>{if(e.pointerId!==on)return;const a=$('mini').getBoundingClientRect(),b=$('panes').getBoundingClientRect(),v=a.left===b.left;ui.split=clamp(v?(e.clientY-a.top)/(b.bottom-a.top):(e.clientX-a.left)/(b.right-a.left),.2,.8);$('sch').parentNode.style.setProperty('--sp',ui.split)});
+  for(const t of['pointerup','pointercancel'])el.addEventListener(t,()=>{if(on!==null)keepUi();on=null});el.addEventListener('touchmove',e=>e.preventDefault(),{passive:false})}
 const solder=createSolder({S:()=>S,T,doc:()=>doc,base:baseArt,play:k=>sound.play(k),ask:(...a)=>ask(...a),save(d){doc.done=d;docChanged()}});
 function seg(id,v){for(const b of $(id).children)b.setAttribute('aria-pressed',b.dataset.v===v);set[id](v)}
 const set={
   tabs(v){shelfTop[tab]=$('shelf').scrollTop;tab=v;for(const t of['sch','board','solder','pen','rep'])$(t).hidden=v!==t;shelf();solder.open(v==='solder');if(v==='pen')pen.size();else if(v==='sch'){sheet.under();sheet.size()}else if(v==='solder')solder.size();else if(v==='rep')fig.size();else zoomed?place():fit();draw()},
-  tool(v){tool=v;pick=null;warn='';if(v==='wire'||v==='pick')sel=new Set();if(v==='wire')needSide();draw()},
+  tool(v){tool=v;pick=net=null;spot=[];warn='';if(v==='wire'||v==='pick')sel=new Set();if(v==='wire')needSide();draw()},
   wkind(v){wk=v;$('wcol').hidden=v==='bare';needSide();if(S)draw()},
   wcol(v){wc=v},
   face(v){flip=v==='real';$('backname').textContent=flip?'裏（裏返した実物）':'裏（表から透かした図）';draw();place()},
-  view(v){if(!S)return;view=v;$('face').hidden=v==='front';for(const P of panes)P.el.hidden=v!=='both'&&P.el.dataset.side!==v;corner();zoomed?place():fit();drawMap()},
+  view(v){if(!S)return;view=v;$('face').hidden=v==='front';$('swap').hidden=v!=='both';for(const P of panes)P.el.hidden=v!=='both'&&P.el.dataset.side!==v;corner();zoomed?place():fit();drawMap()},
   ptool(v){pen.set('ptool',v);if(v==='pen'||v==='mark'){marker=v==='mark';swatches()}},
   width(v){ui.width=v;pen.set('width',v)},
   col(v){ui[marker?'mc':'pc']=+v;pen.set('color',v);if($('ptool').querySelector('[aria-pressed=true]').dataset.v.match(/erase|move|lasso/))seg('ptool',marker?'mark':'pen')}};
@@ -292,7 +316,7 @@ $('fix').onchange=e=>{ui.fix=e.target.value;pen.set('fix',ui.fix);keepUi()};
 $('clear').onclick=()=>pen.clear();$('lCopy').onclick=()=>pen.copy();$('lCut').onclick=()=>pen.cut();
 
 /* ---------- 戻す、やり直す、キー ---------- */
-function step(from,to){if(!from.length||act)return;to.push(snap());S=JSON.parse(from.pop());warn='';spot=[];settle();pick=null;draft=marquee=null;const k=baseKey;draw();docChanged();if(k!==baseKey)fit()}
+function step(from,to){if(!from.length||act||run)return;net=null;to.push(snap());S=JSON.parse(from.pop());warn='';spot=[];settle();pick=null;draft=marquee=null;const k=baseKey;draw();docChanged();if(k!==baseKey)fit()}
 /* はんだ付けの画面では設計を変えないので、戻すも使えない */
 const fig=createFig({S:()=>S,T,snap,commit,restore(j){S=JSON.parse(j)},draw,uid:store.uid,play:k=>sound.play(k),ask:(...a)=>ask(...a),look:()=>({pt:ui.pt,lw:ui.lw,wide:ui.wide}),setLook(k,v){ui[k]=v;keepUi()},write:(...a)=>write(...a),file:()=>(/^[\x21-\x7e]+$/.test(fname1())?fname1():'circuit_'+today().join('')),today:()=>today().join('-')});
 const undo=()=>tab==='pen'?pen.undo():tab!=='solder'&&step(past,future),redo=()=>tab==='pen'?pen.redo():tab!=='solder'&&step(future,past);
@@ -332,7 +356,7 @@ $('askY').onclick=()=>{$('dAsk').close();yes?.()};
 $('chk').onclick=()=>{const r=review();$('kNote').textContent=r.none?'回路図に部品を置くと、基板と見比べて、つなぎ忘れとショートを探します。':r.list.length?`直す所は${r.bad}件、注意と見直しは${r.list.length-r.bad}件です。選ぶと、その場所を表示します。`:'回路図と基板のつながりは同じです。通電の前には、テスターで実物も確かめてください。';
   let last='';$('kList').innerHTML=r.list.map((i,n)=>(i.kind!==last?`<h3>${KIND[last=i.kind]}</h3>`:'')+`<button data-n="${n}">${esc(i.text)}</button>`).join('');$('dCheck').showModal();$('dCheck').querySelector('.db').scrollTop=0};
 $('kList').onclick=e=>{const b=e.target.closest('button');if(!b)return;const i=review().list[b.dataset.n];$('dCheck').close();if(i.on==='type'){openType(lib[i.type]);return}
-  if(i.on==='sch'){if(tab!=='sch')seg('tabs','sch');sheet.show(i.pins,i.at);sheet.say(i.text);return}
+  if(i.on==='sch'){if(tab!=='sch')seg('tabs','sch');sheet.show(i.pins,i.at,i.kind==='open');sheet.say(i.text);return}
   if(tab!=='board')seg('tabs','board');seg('tool','move');sel=new Set();spot=i.pins.map(q=>{const p=S.parts.find(p=>p.k===q.p);return p&&fpins(p)[q.i]}).filter(Boolean).map(f=>[f.x,f.y]);warn=i.text;
   const P=panes.find(p=>p.el.clientWidth);if(spot.length){const X=spot.map(q=>q[0]),Y=spot.map(q=>q[1]),w=Math.max(...X)-Math.min(...X)+7,h=Math.max(...Y)-Math.min(...Y)+9;V.s=clamp(Math.min(P.el.clientWidth/w,P.el.clientHeight/h),8,34);V.cx=(Math.min(...X)+Math.max(...X))/2+.5;V.cy=(Math.min(...Y)+Math.max(...Y))/2+.5;zoomed=true;place()}draw()};
 
@@ -370,6 +394,18 @@ function rests(){if(tab!=='sch'&&tab!=='board')return;const sc=tab==='sch',a=res
   $('from').hidden=!a.length;$('fromT').textContent=sc?'基板にあって、回路図にない部品':'回路図にあって、まだ置いていない部品';$('fromAll').textContent=`${a.length}個をまとめて置く`;
   $('fcards').innerHTML=a.map(p=>`<div class="card"><button class="put" data-f="${esc(p.k)}">${thumb(T(p))}<strong>${esc(p.ref)}</strong><span>${esc(T(p).name)}</span></button></div>`).join('')}
 $('fromAll').onclick=()=>{tab==='sch'?sheet.bring(rest()):bring(rest())};
+/* おまかせ配置。全部を並べ直すときは、場所が合わなくなる配線を外す */
+function autoOpen(){const g=goal(S,T),on=new Set(S.parts.map(p=>p.k)),left=g.filter(p=>!on.has(p.k)).length,had=g.length-left;$('auMsg').textContent='';$('auBar').hidden=true;
+  $('auNote').textContent=g.length?'':'回路図に部品がありません。先に「回路図」で部品を置いて、線を引いてください。';
+  $('auRest').hidden=!left;$('auRest').textContent=had?`まだ置いていない${left}個だけ並べる`:`${left}個を並べる`;$('auAll').hidden=!had;$('auAll').className=left?'':'go';$('auAll').textContent=`全部の部品を並べ直す${S.wires.length?`（配線${S.wires.length}本は消えます）`:''}`;
+  if(!$('dAuto').open)$('dAuto').showModal()}
+let run=false;
+async function autoRun(all){if(run)return;run=true;const inS=new Set(goal(S,T).map(p=>p.k)),stay=all?S.parts.filter(p=>!inS.has(p.k)):S.parts,before=snap();$('auRest').disabled=$('auAll').disabled=true;$('auBar').hidden=false;$('auBar').value=0;$('auMsg').textContent='並べています';
+  let r=null;try{r=await autoPlace(S,T,{fixed:stay,wires:all?[]:S.wires,tell:f=>{$('auBar').value=f}})}finally{run=false;$('auRest').disabled=$('auAll').disabled=false;$('auBar').hidden=true}
+  if(before!==snap()||!$('dAuto').open)return;if(!r){$('auMsg').textContent='基板に入りきりません。「設定」で基板の大きさを確かめてください。';return}
+  sel=new Set();net=null;spot=[];edit(()=>{S.parts=[...stay,...r.map(p=>({...p}))];if(all)S.wires=[]});$('dAuto').close();fit();sound.play('put');
+  warn=`${r.length}個を並べました。${laps.length?`重なりが${laps.length}か所あります。`:''}もう一度「おまかせ配置」を押すと、別の並べ方になります`;draw()}
+$('auto').onclick=autoOpen;$('auRest').onclick=()=>autoRun(false);$('auAll').onclick=()=>autoRun(true);
 /* 一覧は1つだけ作り、開いている画面の左へ移す。出すか隠すかは画面ごとに覚える */
 const shelfTop={},SH={sch:'shSch',board:'shBoard',rep:'shRep'};let shelfFor='';
 function shelf(){const k=SH[tab],el=$('shelf');el.hidden=!k||!ui[k];for(const b of document.querySelectorAll('.shb'))b.setAttribute('aria-pressed',!!ui[k]);if(!k||!ui[k])return;
@@ -458,8 +494,8 @@ $('tDel').onclick=()=>{const t=lib[E.id],u=usedBy(t.id);if(u.length){$('eerr').t
   ask(`「${t.name}」を一覧から削除しますか？ 元には戻せません。`,'削除する',()=>{delete lib[t.id];past.length=future.length=0;touch('lib');cards();draw();$('dType').close()})};
 
 /* 回路 */
-function show(d){flush();if(doc)doc.ink=pen.data;doc=docs[d.id];restFor='';S={board:doc.board,parts:doc.parts,wires:doc.wires,groups:doc.groups,sch:doc.sch||emptySch(),fig:doc.fig||null};sheet.reset();fig.reset();solder.reset();spot=[];past.length=future.length=0;sel=new Set();pick=act=draft=marquee=null;settle();pen.load(doc.ink);
-  meta.cur=doc.id;touch('meta');$('cname').textContent=doc.name;zoomed=false;baseKey='';draw();if(tab==='pen')pen.size();else if(tab==='sch'){sheet.under();sheet.fit()}else if(tab==='solder')solder.size();else if(tab==='rep')fig.fit();else fit()}
+function show(d){flush();if(doc)doc.ink=pen.data;doc=docs[d.id];restFor='';S={board:doc.board,parts:doc.parts,wires:doc.wires,groups:doc.groups,sch:doc.sch||emptySch(),fig:doc.fig||null};sheet.reset();fig.reset();solder.reset();mini.reset();net=null;spot=[];past.length=future.length=0;sel=new Set();pick=act=draft=marquee=null;settle();pen.load(doc.ink);
+  meta.cur=doc.id;touch('meta');$('cname').textContent=doc.name;zoomed=false;baseKey='';draw();if(tab==='pen')pen.size();else if(tab==='sch'){sheet.under();sheet.fit()}else if(tab==='solder')solder.size();else if(tab==='rep')fig.fit();else{fit();mini.fit()}}
 const fresh=(name,board)=>{const d={id:store.uid(),name,board:{...board},parts:[],wires:[],groups:{},ink:[],time:Date.now()};docs[d.id]=d;touch('c:'+d.id);return d};
 const when=t=>new Date(t).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
 function circuits(){$('cInput').value=doc.name;
@@ -533,7 +569,7 @@ $('iOut').onclick=e=>{const b=e.target.closest('button');if(!b)return;
   const t=got.parts[b.dataset.n].type;lib[t.id]=t;touch('lib');cards();draw();b.disabled=true;b.textContent='追加しました';$('iMsg').textContent='部品の一覧に追加しました。使う前に「形を見る、直す」を開き、足の並びをデータシートと見比べてください。'};
 
 /* ---------- 始める ---------- */
-const ro=new ResizeObserver(()=>{if(!doc)return;if(tab==='pen')pen.size();else if(tab==='sch')sheet.size();else if(tab==='solder')solder.size();else if(tab==='rep')fig.size();else{corner();zoomed?place():fit()}});ro.observe($('sheet'));ro.observe($('fsheet'));ro.observe($('dview'));ro.observe($('panes'));ro.observe($('paper'));
+const ro=new ResizeObserver(()=>{if(!doc)return;if(tab==='pen')pen.size();else if(tab==='sch')sheet.size();else if(tab==='solder')solder.size();else if(tab==='rep')fig.size();else{corner();zoomed?place():fit();mini.size()}});ro.observe($('mini'));ro.observe($('sheet'));ro.observe($('fsheet'));ro.observe($('dview'));ro.observe($('panes'));ro.observe($('paper'));
 const raw=await store.open();
 meta={cur:raw?.meta?.cur??null,seen:Array.isArray(raw?.meta?.seen)?raw.meta.seen:[]};
 for(const k in ui)if(typeof raw?.meta?.ui?.[k]===typeof ui[k])ui[k]=raw.meta.ui[k];if(ui.dir!=='v')ui.dir='h';if(!['left','right','none'].includes(ui.hist))ui.hist='left';if(!['hold','auto','off'].includes(ui.fix))ui.fix='hold';if(!['1.6','2.6','4.6'].includes(ui.width))ui.width='2.6';if(!INKS[ui.pc]||ui.pc>=10)ui.pc=0;if(!INKS[ui.mc]||ui.mc<10)ui.mc=10;ui.near=clamp(ui.near||10,2,200);ui.gate=clamp(ui.gate||30,5,300);if(![9,10,11,12].includes(ui.pt))ui.pt=11;if(![.2,.25,.35,.5].includes(ui.lw))ui.lw=.25;if(![85,170].includes(ui.wide))ui.wide=85;ui.calc=FIELDS.map((f,i)=>+ui.calc?.[i]>0?clamp(+ui.calc[i],f[3],f[4]):f[2]);
@@ -546,8 +582,8 @@ for(const b of BLOCKS)if(!meta.seen.includes(b.id)){const k=store.cleanBlock(b,l
 meta.seen=[...new Set([...meta.seen,...PRESETS.map(p=>p.id),...BLOCKS.map(b=>b.id)])];touch('lib','blocks');
 for(const[k,v]of Object.entries(raw||{}))if(k.startsWith('c:')){const d=store.cleanDoc(v,lib);if(d)docs[d.id]=d}
 if(!Object.keys(docs).length)fresh('双方向チョッパ',store.AKI);
-shelfFor='';seg('view','both');
-function boot(h){flip=!!h?.flip;show(docs[meta.cur]||Object.values(docs).sort((a,b)=>b.time-a.time)[0]);shelf();seg('face',flip?'real':'same');if(h?.tab&&h.tab!=='board')seg('tabs',h.tab)}
+if(!(ui.split>=.2&&ui.split<=.8))ui.split=.5;shelfFor='';split();
+function boot(h){flip=!!h?.flip;show(docs[meta.cur]||Object.values(docs).sort((a,b)=>b.time-a.time)[0]);shelf();seg('face',flip?'real':'same');seg('view',ui.mini?'front':'both');if(h?.tab&&h.tab!=='board')seg('tabs',h.tab)}
 const hot=window.claude?.hot;hot?.snapshot?.(()=>{flush();return{flip,tab}});
 hot?.ready?hot.ready(boot):boot(hot?.data);
 if(!raw)note('保存できません。書き出してください',true);

@@ -33,7 +33,7 @@
   <div class="bar flat">
     <button id="sPlace" class="tog shb" aria-pressed="true">部品の一覧</button>
     <div class="seg" id="sTool">
-      <button data-v="move" aria-pressed="true">動かす</button><button data-v="multi" aria-pressed="false">複数選ぶ</button><button data-v="wire" aria-pressed="false">線を引く</button><button data-v="pin" aria-pressed="false">足を調べる、札を付ける</button>
+      <button data-v="move" aria-pressed="true">動かす</button><button data-v="multi" aria-pressed="false">複数選ぶ</button><button data-v="wire" aria-pressed="false">線を引く</button><button data-v="pin" aria-pressed="false">足（未使用、札）</button>
     </div>
     <button id="sFit">全体を表示</button>
     <button id="sUnder" class="tog" aria-pressed="false">下書き</button><button id="sAlign" hidden>この画面に合わせる</button>
@@ -43,11 +43,11 @@
   <div class="work"><div id="sheet"><svg role="img" aria-label="製作用回路図"><g class="w"><g class="u"></g></g></svg><div id="sTip" class="tip" hidden></div></div></div>
   <div class="bar foot">
     <span id="sMsg" class="msg" aria-live="polite"></span>
-    <span id="sPart" class="grp" hidden><label>記号 <input id="sRef" class="ref" maxlength="8" autocomplete="off" autocapitalize="characters"></label><button id="sRot">90度回転</button><button id="sInto">線の間に入れる</button></span>
+    <span id="sPart" class="grp" hidden><label>記号 <input id="sRef" class="ref" maxlength="8" autocomplete="off" autocapitalize="characters"></label><button id="sRot">90度回転</button><button id="sInto">線の間に入れる</button><button id="sPins">足の設定</button></span>
     <span id="sMany" class="grp" hidden><button id="sNear">近くに置く</button><button id="sGrp" class="go">グループにする</button><button id="sUn">グループを解除</button><button id="sCopy">複製</button><button id="sDel">削除</button></span>
     <span id="sWire" class="grp" hidden><span id="sCol" class="sw" role="group" aria-label="線の色"></span><input id="sNote" maxlength="30" autocomplete="off" placeholder="太さや電流のメモ" aria-label="線のメモ"><button id="sCut">削除</button></span>
-    <button id="sStop" hidden>やめる</button>
-    <span id="sPin" class="grp" hidden><input id="sTag" maxlength="12" autocomplete="off" placeholder="札の名前" aria-label="札の名前"><span id="sNames" class="grp tog"></span><button id="sNc" class="tog" aria-pressed="false">未使用</button></span>
+    <button id="sSkip" hidden>この足は飛ばす</button><button id="sSkipNc" hidden>この足は未使用</button><button id="sStop" hidden>やめる</button>
+    <span id="sPin" class="grp" hidden><button id="sNc" class="tog" aria-pressed="false">未使用にする</button><input id="sTag" maxlength="12" autocomplete="off" placeholder="札の名前" aria-label="札の名前"><span id="sNames" class="grp tog"></span></span>
   </div>
 </section>
 
@@ -61,11 +61,13 @@
       <button data-v="both" aria-pressed="true">表と裏</button><button data-v="front" aria-pressed="false">表だけ</button><button data-v="back" aria-pressed="false">裏だけ</button>
     </div>
     <button id="swap" title="表と裏の場所を入れ替える">入れ替え</button>
-    <button id="fit">全体を表示</button>
+    <button id="withSch" class="tog" aria-pressed="false">回路図</button>
+    <button id="fit">全体</button>
+    <button id="auto">おまかせ配置</button>
     <span class="gap"></span>
     <button data-set>設定</button>
   </div>
-  <div class="work"><div class="panes" id="panes">
+  <div class="work"><div id="mini" hidden><svg role="img" aria-label="見るだけの回路図"><g class="w"></g></svg><b>回路図</b><button id="miniFit">全体</button><p id="miniNo" hidden>この回路には、まだ回路図がありません。</p></div><div id="split" hidden aria-hidden="true"></div><div class="panes" id="panes">
     <div class="pane" data-side="front"><b>表（部品面）</b><svg role="img" aria-label="基板を表から見た図"><g class="w"><g class="base"></g><g class="parts"></g><g class="mark"></g></g></svg></div>
     <div class="pane" data-side="back"><b id="backname"></b><svg role="img" aria-label="裏の配線面の図"><g class="w"><g class="base"></g><g class="parts"></g><g class="mark"></g></g></svg></div>
     <div class="seg" id="face">
@@ -299,6 +301,17 @@
     </div>
     <h3>文字の書き方</h3>
     <ul class="how"><li><code>V_in = 12 V</code>：Vは斜体、inは下付きになります</li><li><code>470 uF</code>、<code>10 ohm</code>：µFとΩに直ります</li><li><code>V_{in, max}</code>：下付きに空白や記号を入れるとき</li><li><code>"Q"_1</code>：引用符の中は斜体にしません</li></ul>
+  </div>
+</dialog>
+
+<dialog id="dAuto" class="slim" aria-labelledby="hAuto">
+  <div class="dh"><h2 id="hAuto">おまかせ配置</h2><button data-close>閉じる</button></div>
+  <div class="db">
+    <p>回路図の並びをもとに、つながる足どうしが近くなるように部品を並べます。配線の通しやすさと熱は見ていません。たたき台として使い、自分で直してください。</p>
+    <p id="auNote"></p>
+    <div class="acts"><button id="auRest" class="go"></button><button id="auAll"></button></div>
+    <progress id="auBar" max="1" value="0" hidden></progress>
+    <p id="auMsg" role="status"></p>
   </div>
 </dialog>
 
