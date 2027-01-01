@@ -24,7 +24,10 @@ export const PRESETS=[
  {id:'x-psu',name:'電源',model:'基板の外の部品',pre:'V',color:'灰',show:'name',mark:'none',tpl:{k:'sip',n:2,gap:3},pins:mk(row(2,3),['＋','−']),body:{shape:'rect',w:15,h:9,dx:0,dy:-2},out:true,note:''},
  {id:'x-motor',name:'モータ',model:'基板の外の部品',pre:'M',color:'灰',show:'no',mark:'none',tpl:{k:'sip',n:2,gap:3},pins:mk(row(2,3)),body:{shape:'round',w:15,h:15,dx:0,dy:-3},out:true,note:''},
  {id:'x-load',name:'負荷',model:'基板の外の部品',pre:'Z',color:'灰',show:'no',mark:'none',tpl:{k:'sip',n:2,gap:3},pins:mk(row(2,3)),body:{shape:'rect',w:15,h:7,dx:0,dy:0},out:true,note:''},
- {id:'x-sig',name:'信号',model:'基板の外の部品',pre:'SG',color:'灰',show:'no',mark:'none',tpl:{k:'sip',n:2,gap:3},pins:mk(row(2,3),['信号','GND']),body:{shape:'rect',w:15,h:9,dx:0,dy:-2},out:true,note:''}];
+ {id:'x-sig',name:'信号発生器',model:'基板の外の部品',pre:'SG',color:'灰',show:'no',mark:'none',tpl:{k:'sip',n:2,gap:3},pins:mk(row(2,3),['信号','GND']),body:{shape:'rect',w:15,h:9,dx:0,dy:-2},out:true,note:''},
+ /* 制御基板：信号は何本でも、GNDは1つを共通で使う */
+ {id:'x-fpga',name:'FPGA',model:'DE0-Nano',pre:'FPGA',color:'青',show:'no',mark:'none',tpl:{k:'sip',n:6,gap:2},pins:mk(row(6,2),['信号1','信号2','信号3','信号4','3.3 V','GND']),body:{shape:'rect',w:32,h:16,dx:0,dy:-5},out:true,note:'基板の外の部品です。GNDは全部の信号で共通です。足の名前は、使うピンの名前に直せます。'},
+ {id:'x-mcu',name:'マイコン',model:'基板の外の部品',pre:'MCU',color:'緑',show:'no',mark:'none',tpl:{k:'sip',n:7,gap:2},pins:mk(row(7,2),['信号1','信号2','信号3','信号4','3.3 V','5 V','GND']),body:{shape:'rect',w:37,h:16,dx:0,dy:-5},out:true,note:'基板の外の部品です。GNDは全部の信号で共通です。足の名前は、使うピンの名前に直せます。'}];
 
 /* 最初から入っているブロック。0.1 µFはTLP250HのVCC（8番）とGND（5番）のすぐ横に置く */
 export const BLOCKS=[{id:'b-tlp250h-c',name:'TLP250H と 0.1 µF',

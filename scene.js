@@ -31,7 +31,7 @@ export function scene(fig,o){
     if(p.t==='IC'){const[w]=half(p);s.pins.forEach(([x,y,n])=>{const l=layout(n).w*e;text.push(paths(n,p.x+(x<0?-w+.8:w-.8-l),p.y+y+cap/2,e))})}
     for(const q of labels(p,o))text.push(paths(q.t,q.x,q.y,e))}
   /* つながりの点：線の途中に付いた所と、足に2本以上の線が集まる所 */
-  const dot=new Map(),n=new Map();for(const w of fig.wires)for(const[q,z]of[[w.a,w.pts[0]],[w.b,w.pts.at(-1)]]){if(q?.w)dot.set(z.join(),z);if(q?.p&&!['T'].includes(P.get(q.p)?.t)){const c=(n.get(z.join())||0)+1;n.set(z.join(),c);if(c>1)dot.set(z.join(),z)}}
+  const dot=new Map(K.dots(fig).map(z=>[z.join(),z])),n=new Map();for(const w of fig.wires)for(const[q,z]of[[w.a,w.pts[0]],[w.b,w.pts.at(-1)]]){if(q?.p&&!['T'].includes(P.get(q.p)?.t)){const c=(n.get(z.join())||0)+1;n.set(z.join(),c);if(c>1)dot.set(z.join(),z)}}
   const c=.5523;for(const[x,y]of dot.values()){const r=.42;put([['M',x+r,y],['C',x+r,y+c*r,x+c*r,y+r,x,y+r],['C',x-c*r,y+r,x-r,y+c*r,x-r,y],['C',x-r,y-c*r,x-c*r,y-r,x,y-r],['C',x+c*r,y-r,x+r,y-c*r,x+r,y],['Z']],'k')}
   for(const d of text)if(d.length)put(d,'t');
   let a=1e9,b=1e9,x=-1e9,y=-1e9;for(const{d,z}of it)for(const m of d)for(let i=1;i<m.length;i+=2){const h=z==='s'||z==='w'?lw/2:0;a=Math.min(a,m[i]-h);b=Math.min(b,m[i+1]-h);x=Math.max(x,m[i]+h);y=Math.max(y,m[i+1]+h)}

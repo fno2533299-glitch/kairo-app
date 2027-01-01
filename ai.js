@@ -22,13 +22,14 @@ export function report({name,S,T,found,ask,version,date}){
     '- 足の番号や定格は、型番のデータシートで確かめてください。確かめられない値は「未確認」と書いてください。','- ここに書いていない部品やつながりを、推測で補わないでください。足りない情報は質問してください。','');
   o.push('## 前提','',`- 穴の間隔2.54 mmの穴あき基板（横${S.board.cols}×縦${S.board.rows}穴、${S.board.both?'両面スルーホール':'片面'}）に、手ではんだ付けします。`,'- 電圧は直流60 V未満です。','');
   o.push('## 部品','','| 記号 | 部品 | 型番 | 足（番号=名前） | メモ |','|---|---|---|---|---|');
-  for(const p of [...parts].sort(by)){const t=T(p);o.push(`| ${cut(p.ref)} | ${cut(t.name)}${t.out?'（基板の外）':''} | ${t.out?'':cut(t.model)} | ${t.pins.map((q,i)=>`${i+1}=${cut(q.n)||'名前なし'}`).join('、')} | ${cut(t.note)}${t.todo?' 足の並びは未照合。':''} |`)}
+  for(const p of [...parts].sort(by)){const t=T(p);o.push(`| ${cut(p.ref)} | ${cut(t.name)}${t.out?'（基板の外）':''} | ${t.out&&t.model==='基板の外の部品'?'':cut(t.model)} | ${t.pins.map((q,i)=>`${i+1}=${cut(q.n)||'名前なし'}`).join('、')} | ${cut(t.note)}${t.todo?' 足の並びは未照合。':''} |`)}
   o.push('',sch?'## つながり（製作用回路図）':'## つながり（回路図がまだないので、基板の配線から）','','1行が、電気的につながっている1つの組です。','');
   let n=0;const alone=[];for(const a of [...group.values()].sort((a,b)=>b.length-a.length)){if(a.length<2){alone.push(a[0]);continue}n++;const g=a.map(([p,i])=>tag.get(p.k+':'+i)?.name).find(Boolean);o.push(`- ${cut(g)||'組'+n}：${a.map(q=>say(...q)).join('、')}`)}
   if(!n)o.push('- まだありません。');
   const nc=alone.filter(([p,i])=>tag.get(p.k+':'+i)?.nc||T(p).pins[i].n==='未使用'),free=alone.filter(q=>!nc.includes(q));
   if(nc.length)o.push('',`使わないと決めた足：${nc.map(q=>say(...q)).join('、')}`);if(free.length)o.push('',`どこにもつながっていない足：${free.map(q=>say(...q)).join('、')}`);
-  const memo=S.sch.wires.filter(w=>w.note||w.near);if(memo.length){const e=q=>{const p=q?.p&&S.sch.parts.find(p=>p.k===q.p);return p?say(p,q.i):q?.w?'ほかの線':'つながっていない端'};o.push('','## 線のメモ','');for(const w of memo)o.push(`- ${e(w.a)} と ${e(w.b)} の間：${[w.near&&'近くに置く',cut(w.note)].filter(Boolean).join('、')}`)}
+  const memo=S.sch.wires.filter(w=>w.note);if(memo.length){const e=q=>{const p=q?.p&&S.sch.parts.find(p=>p.k===q.p);return p?say(p,q.i):q?.w?'ほかの線':'つながっていない端'};o.push('','## 線のメモ','');for(const w of memo)o.push(`- ${e(w.a)} と ${e(w.b)} の間：${[w.near&&'近くに置く',cut(w.note)].filter(Boolean).join('、')}`)}
+  if(S.sch.near?.length){const r=k=>S.sch.parts.find(p=>p.k===k)?.ref;o.push('','## 近くに置くと決めた部品','',...S.sch.near.map(([a,b])=>`- ${r(a)} と ${r(b)}`))}
   if(S.parts.length){
     o.push('','## 基板の配置','','穴の位置は、表（部品面）から見て左上を「横1 縦1」と数えます。','');
     for(const p of [...S.parts].sort(by))o.push(`- ${cut(p.ref)}：${feet(T(p),p).map(f=>`${f.no}番=横${f.x+1} 縦${f.y+1}`).join('、')}`);

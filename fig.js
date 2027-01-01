@@ -27,7 +27,7 @@ export function createFig(h){
     const v=scene(q,o());size=sizeOf(v);const p=sel?.p&&part(sel.p),w=sel?.w&&wire(sel.w),R=(b,m,x='')=>`<rect x="${b[0]-m}" y="${b[1]-m}" width="${b[2]-b[0]+2*m}" height="${b[3]-b[1]+2*m}" rx=".5" ${x}/>`,hot='fill="var(--hot)" fill-opacity=".12" stroke="var(--hot)" stroke-width=".14"';
     let t='',top='';if(v.box){const f=frame(v.box);t+=`<rect x="${f[0]}" y="${f[1]}" width="${f[2]}" height="${f[3]}" fill="none" stroke="#5b7f99" stroke-width=".12" stroke-dasharray=".8 .6"/>`}
     if(p){t+=R(area(p),.5,hot);for(const l of labels(p,o()))t+=R(l.box,.25,sel.l===l.i?hot:'fill="none" stroke="var(--hot)" stroke-width=".1" stroke-dasharray=".5 .4"')}
-    if(w)t+=line(w.pts,'var(--hot)',.9,.4);
+    if(w)t+=line(K.section(q,w.k,sel.q),'var(--hot)',.9,.4);
     if(tool==='wire')top+=q.parts.flatMap(p=>pins(p)).map(f=>`<circle cx="${f.x}" cy="${f.y}" r=".45" fill="#fff" stroke="#1c5fd4" stroke-width=".18"/>`).join('');
     top+=K.loose(q).map(({q:z})=>`<circle cx="${z[0]}" cy="${z[1]}" r=".6" fill="#fff" stroke="var(--hot)" stroke-width=".25"/>`).join('');
     if(draft?.pts)top+=line(draft.pts,'var(--hot)',.4,1);
@@ -62,7 +62,7 @@ export function createFig(h){
     if(tool==='wire'){const c=pick(q);if(c.p||c.w)draft={from:c,trail:[[c.x,c.y]]}}
     else{const P=[...s().parts].reverse(),L=P.flatMap(p=>labels(p,o())),l=L.find(l=>inside(l.box,q,0))||L.find(l=>l.p===sel?.p&&inside(l.box,q,m)),w=l?null:nearWire(q,7),p=l||w?null:P.find(p=>inside(area(p),q,m)),n=w||(l||p?null:nearWire(q,16));
       act.base=structuredClone(s());
-      if(l)sel={p:l.p,l:l.i};else if(n){sel={w:n.w};const v=wire(n.w).pts;let m=1e9;for(let i=0;i<v.length-1;i++){const d=K.nearest([v[i],v[i+1]],q).d;if(d<m){m=d;act.seg=i}}}
+      if(l)sel={p:l.p,l:l.i};else if(n){sel={w:n.w,q:[n.x,n.y]};const v=wire(n.w).pts;let m=1e9;for(let i=0;i<v.length-1;i++){const d=K.nearest([v[i],v[i+1]],q).d;if(d<m){m=d;act.seg=i}}}
       else if(p)sel={p:p.k};else act.base=null}
     later()});
   el.addEventListener('pointermove',e=>{
@@ -74,13 +74,13 @@ export function createFig(h){
     if(!act.moved&&Math.hypot(e.clientX-act.x,e.clientY-act.y)<6)return;act.moved=true;const dx=q[0]-act.q[0],dy=q[1]-act.q[1],rx=Math.round(dx),ry=Math.round(dy);
     if(act.base&&sel?.l!==undefined){const f=structuredClone(act.base),p=f.parts.find(p=>p.k===sel.p),a=p.l||[[0,0],[0,0]];a[sel.l]=[a[sel.l][0]+Math.round(dx*2)/2,a[sel.l][1]+Math.round(dy*2)/2];p.l=a;h.S().fig=f;later()}
     else if(act.base&&sel?.p){h.S().fig=K.movePart(act.base,sel.p,rx,ry,T);later()}
-    else if(act.base&&sel?.w){h.S().fig=K.moveSeg(act.base,sel.w,act.seg,rx,ry);later()}
+    else if(act.base&&sel?.w){h.S().fig=K.moveSeg(act.base,sel.w,act.seg,rx,ry);sel.q=K.nearest(wire(sel.w).pts,q).p.map(Math.round);later()}
     else{V.cx=act.cx-(e.clientX-act.x)/V.s;V.cy=act.cy-(e.clientY-act.y)/V.s;zoomed=true;place(true)}});
   const end=e=>{if(!ptr.delete(e.pointerId))return;if(pinch){if(!ptr.size)pinch=null;return}if(!act||act.id!==e.pointerId)return;
     if(e.type==='pointercancel')drop();
     else{
-      if(draft?.pts&&!(draft.from.p&&same(draft.from,draft.to))&&!(draft.from.w&&draft.from.w===draft.to.w)){const E=c=>c.p?{p:c.p,i:c.i}:c.w?{w:c.w}:null;s().wires.push({k:h.uid(),a:E(draft.from),b:E(draft.to),pts:draft.pts,color:'黒'});h.commit(act.before);h.play(draft.to.p||draft.to.w?'join':'put')}
-      else if(act.base){if(act.moved){if(act.before!==h.snap())h.play('put');h.commit(act.before)}}
+      if(draft?.pts&&!(draft.from.p&&same(draft.from,draft.to))&&!(draft.from.w&&draft.from.w===draft.to.w)){const E=c=>c.p?{p:c.p,i:c.i}:c.w?{w:c.w}:null;s().wires.push({k:h.uid(),a:E(draft.from),b:E(draft.to),pts:draft.pts,color:'黒'});K.mend(s());h.commit(act.before);h.play(draft.to.p||draft.to.w?'join':'put')}
+      else if(act.base){if(act.moved){if(act.before!==h.snap()){K.mend(s());h.play('put')}h.commit(act.before)}}
       else if(tool==='move'&&!act.moved)sel=null;
       act=draft=null}
     h.draw()};
@@ -97,7 +97,7 @@ export function createFig(h){
   $('rRot').onclick=()=>onPart(p=>{p.r=(p.r+1)%4;delete p.l;route(K.sync(s(),T),o(),p.k)});
   $('rFlip').onclick=()=>onPart(p=>{if(p.r%2)p.r=(p.r+2)%4;if(p.m)delete p.m;else p.m=true;delete p.l;route(K.sync(s(),T),o(),p.k)});
   for(const[i,d]of[['rShort',-2],['rLong',2]])$(i).onclick=()=>onPart(p=>{p.n=clamp((p.n||8)+d,4,60)});
-  const kill=()=>{if(sel)edit(q=>{if(sel.p)K.removePart(q,sel.p);else K.removeWire(q,sel.w);sel=null})};$('rDel').onclick=$('rCut').onclick=kill;
+  const kill=()=>{if(sel)edit(q=>{if(sel.p)K.removePart(q,sel.p);else K.cut(q,sel.w,sel.q);sel=null})};$('rDel').onclick=$('rCut').onclick=kill;
   /* ICの足の名前「左, 左 | 右, 右」。並び順で同じ足とみなし、線を付け直す */
   $('rPins').onchange=e=>onPart(p=>{const v=e.target.value.split('|').map(t=>t.split(/[,、，]/).map(x=>x.trim().slice(0,30)).filter(Boolean)),N={l:v[0]||[],r:v[1]||[]};if(!N.l.length&&!N.r.length){e.target.value='';return}
     const c={l:0,r:0},ic=[],from=[],to=[];p.ic.forEach((q,i)=>{const n=N[q.s][c[q.s]++];if(n!==undefined){to[i]=ic.length;ic.push({n,s:q.s});from.push(p.o?.[i]??null)}});for(const k of['l','r'])for(;c[k]<N[k].length;){ic.push({n:N[k][c[k]++],s:k});from.push(null)}

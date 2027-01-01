@@ -11,7 +11,7 @@ export function cleanFig(f,uid){if(!f||typeof f!=='object')return null;const see
 /* ---------- 名前の直し方 ---------- */
 export const refText=r=>{const m=String(r).match(/^([A-Za-z]+)(\d*)$/);if(!m)return r;const a=/^[RLCVIEZ]$/.test(m[1])?m[1]:`"${m[1]}"`;return m[2]?`${a}_${m[2]}`:a};
 const JP={'アノード':'A','カソード':'K','出力':'V_O','入力':'V_I','電源':'V_CC'};
-export function pinText(n,i){let s=String(n||'').replace('＋','+').replace('−','-');const m=s.match(/V[A-Z][A-Z0-9]{0,2}\b/);if(m)s=m[0];else if(JP[s])s=JP[s];s=s.replace(/[^\x20-\x7eΑ-ωµΩ]/g,'').trim();
+export function pinText(n,i){let s=String(n||'').replace('＋','+').replace('−','-');const g=s.match(/^信号(\d+)$/);if(g)return`S_${g[1]}`;const m=s.match(/V[A-Z][A-Z0-9]{0,2}\b/);if(m)s=m[0];else if(JP[s])s=JP[s];s=s.replace(/[^\x20-\x7eΑ-ωµΩ]/g,'').trim();
   if(!s)return String(i+1);const v=s.match(/^V([A-Z][A-Z0-9]{0,2})$/);return v?`V_${v[1]}`:s.includes('_')?s:s.length===1||/[_^"]/.test(s)?`"${s.replace(/"/g,'')}"`:s}
 const valText=t=>{const m=String(t.name).match(/(\d[\d.]*\s*[pnuµmkMG]?(?:Ω|F|H))(?![A-Za-z])/);return m?m[1]:''};
 /* 部品の種類 → 記号と、足の対応（記号の足の順に、もとの足の番号） */
@@ -33,7 +33,7 @@ export function fromSch(sch,TT,uid,o){
   const at={};                                                         /* もとの足 → 新しい [部品, 足] */
   const make=(q,z)=>{const{p,t,pins,s,map,c}=q,X=Math.round(c[0]*z),Y=Math.round(c[1]*z),base={k:p.k,t:s,x:X,y:Y,r:0,ref:refText(p.ref),val:valText(t)};
     if(s==='T'){const h=Math.abs(pins.at(-1).x-pins[0].x)>=Math.abs(pins.at(-1).y-pins[0].y);return pins.map((f,i)=>i).filter(i=>used.has(p.k+':'+i)).map((i,j,a)=>{const f=pins[i],d=(j-(a.length-1)/2)*5;return{k:`${p.k}~${i}`,t:'T',x:Math.round(X+(h?d:0)),y:Math.round(Y+(h?0:d)),r:0,ref:'',val:'',o:[p.k+':'+i]}})}
-    if(s==='IC'){const mid=c[0],a=pins.map((f,i)=>({f,i})).filter(({f,i})=>used.has(p.k+':'+i)||!/未使用|^N\.?C\.?$/i.test(f.name)&&!sch.tags.some(g=>g.p===p.k&&g.i===i&&g.nc)),side=({f})=>f.x<mid-.01?'l':f.x>mid+.01?'r':f.y<c[1]?'l':'r';
+    if(s==='IC'){const mid=c[0],a=pins.map((f,i)=>({f,i})).filter(({f,i})=>used.has(p.k+':'+i)||!t.out&&!/未使用|^N\.?C\.?$/i.test(f.name)&&!sch.tags.some(g=>g.p===p.k&&g.i===i&&g.nc)),side=({f})=>f.x<mid-.01?'l':f.x>mid+.01?'r':f.y<c[1]?'l':'r';
       const L=a.slice().sort((u,v)=>u.f.y-v.f.y||u.f.x-v.f.x),ic=L.map(q=>({n:pinText(q.f.name,q.i),s:side(q)}));return[{...base,val:t.model&&!/[^\x20-\x7e]/.test(t.model)?`"${t.model}"`:'',ic,w:icWidth(ic,o),o:L.map(q=>p.k+':'+q.i)}]}
     return[{...base,...(SYMS[s].inside?{ref:'Load'}:SYMS[s].text?{ref:''}:{}),o:map.map(i=>p.k+':'+i)}]};
   const box=(p,g=0)=>{const b=bounds(p),v=[p.x+b[0],p.y+b[1],p.x+b[2],p.y+b[3]];for(const l of labels(p,o)){v[0]=Math.min(v[0],l.box[0]);v[1]=Math.min(v[1],l.box[1]);v[2]=Math.max(v[2],l.box[2]);v[3]=Math.max(v[3],l.box[3])}return[v[0]-g,v[1]-g,v[2]+g,v[3]+g]};

@@ -30,6 +30,8 @@ export function check(S,T,lim=LIM){
 
   /* 回路図のつながりごとに足を集める */
   for(const p of sch.parts)T(p).pins.forEach((_,i)=>{const n=net(p.k,i);if(!group.has(n))group.set(n,[]);group.get(n).push({p,i})});
+  /* FPGAやマイコンの使わない信号と電源は、知らせなくてよい。GNDだけは、つなぎ忘れを知らせる */
+  const spare=(p,i)=>T(p).out&&T(p).pins.length>2&&!/^GND$/i.test(T(p).pins[i].n);
   const nc=(p,i)=>!!tag.get(p.k+':'+i)?.nc||T(p).pins[i].n==='未使用'&&group.get(net(p.k,i)).length<2;
 
   /* 基板のつながり */
@@ -61,12 +63,10 @@ export function check(S,T,lim=LIM){
     if(!fit.length){add('near',`${say(p,b.a-1)} と ${say(p,b.b-1)} の間に、${need}がありません。${T(p).model||T(p).name}に必要な部品です${c.length?`（いまあるのは${c.map(o=>o.q.ref).join('、')}）`:''}`,here,'sch');continue}
     const m=fit.map(o=>{const x=far(p,b.a-1,o.q,o.s),y=far(p,b.b-1,o.q,1-o.s);return x&&y&&{o,d:x.mm>y.mm?x:y}}).filter(Boolean).sort((x,y)=>x.d.mm-y.d.mm)[0];
     if(m){told.add(two(p,m.o.q));if(m.d.mm>b.mm+.5)add('near',`${m.o.q.ref} が ${p.ref} から${m.d.t}${R(m.d.mm)} mm離れています（目安${b.mm} mm以内）。${cap}`,[...here,{p:m.o.q,i:0},{p:m.o.q,i:1}],'board')}}
-  /* 「近くに置く」と印を付けた線 */
-  for(const w of sch.wires)if(w.near){
-    const E=e=>e?.p?{p:inS.get(e.p),i:e.i}:null;let a=E(w.a),b=E(w.b);
-    const other=(x,e)=>e?.w?group.get(net(x.p.k,x.i)).filter(q=>q.p!==x.p&&far(x.p,x.i,q.p,q.i)).sort((q,r)=>far(x.p,x.i,q.p,q.i).mm-far(x.p,x.i,r.p,r.i).mm)[0]:null;
-    if(a&&!b)b=other(a,w.b);else if(b&&!a)a=other(b,w.a);if(!a||!b||told.has(two(a.p,b.p)))continue;
-    const d=far(a.p,a.i,b.p,b.i);if(d&&d.mm>lim.near+.5)add('near',`${say(a.p,a.i)} と ${say(b.p,b.i)} が${d.t}${R(d.mm)} mm離れています（目安${lim.near} mm以内）。「近くに置く」と印を付けた線です。長い配線は、電流が急に変わるときに電圧が跳ねやすくなります`,[a,b],'board')}
+  /* 「近くに置く」と決めた部品の組。共通のつながりごとに一番近い足を選び、その中で一番長い所を見る */
+  for(const[a,b]of sch.near||[]){const p=inS.get(a),q=inS.get(b);if(!p||!q||told.has(two(p,q)))continue;const m=new Map();let any=null;
+    T(p).pins.forEach((_,i)=>T(q).pins.forEach((_,j)=>{const d=far(p,i,q,j);if(!d)return;const o={d,i,j},n=net(p.k,i);if(!any||d.mm<any.d.mm)any=o;if(n===net(q.k,j)&&(!m.has(n)||d.mm<m.get(n).d.mm))m.set(n,o)}));
+    const o=[...m.values()].sort((x,y)=>y.d.mm-x.d.mm)[0]||any;if(o&&o.d.mm>lim.near+.5)add('near',`${p.ref} と ${q.ref} が${o.d.t}${R(o.d.mm)} mm離れています（目安${lim.near} mm以内）。「近くに置く」と決めた組です。長い配線は、電流が急に変わるときに電圧が跳ねやすくなります`,[{p,i:o.i},{p:q,i:o.j}],'board')}
   /* ゲートの配線：ICの出力 → （抵抗）→ ゲート */
   for(const p of sch.parts)if(T(p).pre==='Q')T(p).pins.forEach((x,i)=>{if(!/^(g|gate|ゲート)$/i.test(x.n))return;let best=null;const put=(mm,a,t)=>{if(!best||mm<best.mm)best={mm,a,t}};
     for(const q of group.get(net(p.k,i))){if(q.p===p)continue;const d=far(p,i,q.p,q.i);if(!d)continue;
@@ -81,8 +81,9 @@ export function check(S,T,lim=LIM){
   for(const p of sch.parts)T(p).pins.forEach((_,i)=>{const a=group.get(net(p.k,i)),q={p,i},g=tag.get(p.k+':'+i);
     if(g?.nc&&a.length>1)add('look',`${say(p,i)} は「未使用」ですが、線がつながっています`,[q],'sch');
     else if(a.length<2&&g?.name)add('look',`札「${g.name}」が、${say(p,i)} の1か所だけです`,[q],'sch');
+    else if(a.length<2&&spare(p,i));
     else if(a.length<2&&!nc(p,i))add('open',`${say(p,i)} がどこにもつながっていません。使わない足なら「未使用」にします`,[q],'sch')});
-  for(const a of group.values())if(a.some(q=>T(q.p).out)&&a.some(q=>!T(q.p).out)&&!a.some(q=>plug(T(q.p))))add('look',`${some(a.filter(q=>T(q.p).out))} が、端子台を通らずに ${some(a.filter(q=>!T(q.p).out))} へつながっています`,a,'sch');
+  for(const a of group.values())if(a.some(q=>T(q.p).out)&&a.some(q=>!T(q.p).out)&&!a.some(q=>plug(T(q.p))))add('look',`${some(a.filter(q=>T(q.p).out))} が、端子台やピンヘッダを通らずに ${some(a.filter(q=>!T(q.p).out))} へつながっています`,a,'sch');
   const all=sch.parts.flatMap(p=>pinsOf(T(p),p).map((f,i)=>({p,i,q:[f.x,f.y]})));
   for(const{q}of loose(sch))add('look','線の端が、どこにもつながっていません',[],'sch',q);
   for(const w of sch.wires){for(const f of all)if(!(w.a?.p===f.p.k&&w.a.i===f.i)&&!(w.b?.p===f.p.k&&w.b.i===f.i)&&over(w.pts,f.q))add('look',`${say(f.p,f.i)} の上を、つながっていない線が通っています`,[f],'sch')}
