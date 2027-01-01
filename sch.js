@@ -1,5 +1,5 @@
 /* 製作用回路図の計算。画面には触らない。
-   sch = {parts:[{k, ref, t, x, y, r}], wires:[{k, a, b, pts, color, note, near}], tags:[{p, i, name | nc}]}
+   sch = {parts:[{k, ref, t, x, y, r, g:グループ}], wires:[{k, a, b, pts, color, note, near}], tags:[{p, i, name | nc}]}
    ・k が基板の部品と同じ物は、同じ部品。
    ・座標は方眼の目。足の間隔（2.54 mm）を方眼2つ分に広げ、足の間に線を通せるようにする。
    ・線の端 a、b は、つながる相手を持つ：{p:部品, i:足} か {w:線}（途中に付く）、どこにも付かなければ null。
@@ -62,17 +62,33 @@ export function sync(s,T){
   const pos={};for(const p of s.parts)pinsOf(T(p),p).forEach((f,i)=>{pos[p.k+':'+i]=[f.x,f.y]});const W=new Set(s.wires.map(w=>w.k));
   for(const w of s.wires)for(const[e,n]of[[0,'a'],[1,'b']]){const q=w[n];if(!q)continue;if(q.w){if(!W.has(q.w)||q.w===w.k)w[n]=null;continue}const P=pos[q.p+':'+q.i];if(!P){w[n]=null;continue}if(!same(P,e?w.pts.at(-1):w.pts[0]))w.pts=moveEnd(w.pts,e,P)}
   s.tags=s.tags.filter(g=>pos[g.p+':'+g.i]);return reattach(s)}
-export function movePart(s,k,dx,dy,T){
-  s=structuredClone(s);const p=s.parts.find(p=>p.k===k);p.x+=dx;p.y+=dy;
-  for(const w of s.wires)if(w.a?.p===k&&w.b?.p===k)w.pts=w.pts.map(q=>[q[0]+dx,q[1]+dy]);
+/* 選んだ部品の間だけを結ぶ線。まとめて動かすときに、形を保ったまま付いていく */
+export function inner(s,set){const W=new Set(),held=new Set(s.wires.flatMap(w=>[w.a?.w,w.b?.w])),ok=q=>q&&(q.p?set.has(q.p):W.has(q.w));
+  for(let go=true;go;){go=false;for(const w of s.wires)if(!W.has(w.k)&&(w.a||w.b)&&(ok(w.a)||!w.a&&!held.has(w.k))&&(ok(w.b)||!w.b&&!held.has(w.k))){W.add(w.k);go=true}}return W}
+export function moveMany(s,set,dx,dy,T){
+  s=structuredClone(s);const W=inner(s,set),mv=q=>[q[0]+dx,q[1]+dy];for(const p of s.parts)if(set.has(p.k)){p.x+=dx;p.y+=dy}
+  for(const w of s.wires)if(W.has(w.k))w.pts=w.pts.map(mv);else for(const[e,q]of[[0,w.a],[1,w.b]])if(q?.w&&W.has(q.w))w.pts=moveEnd(w.pts,e,mv(e?w.pts.at(-1):w.pts[0]));
   return sync(s,T)}
+export const movePart=(s,k,dx,dy,T)=>moveMany(s,new Set([k]),dx,dy,T);
+/* 動かした後、つながっていない足の上を通るようになった線をよける */
+export function avoid(s,set,T){const held=new Set(s.wires.flatMap(w=>[w.a?.w,w.b?.w])),W=inner(s,set),holes=s.parts.flatMap(p=>pinsOf(T(p),p).map(f=>[f.x,f.y]));
+  for(const w of s.wires)if(!W.has(w.k)&&!held.has(w.k)&&(set.has(w.a?.p)||set.has(w.b?.p))){const on=p=>p.k===w.a?.p||p.k===w.b?.p,b=p=>boxOf(T(p),p);w.pts=dodge(w.pts,holes,s.parts.filter(p=>!on(p)).map(b),s.parts.filter(on).map(b))}
+  return s}
+/* 選んだ部品と、その間の線と札を複製する。ref(部品, 作った物) が新しい記号を返す */
+export function copyMany(s,set,dx,dy,uid,ref){
+  const W=inner(s,set),K={},G={},parts=[];for(const p of s.parts)if(set.has(p.k)){const q={...p,k:K[p.k]=uid(),ref:ref(p,parts),x:p.x+dx,y:p.y+dy};if(p.g)q.g=G[p.g]??=uid();parts.push(q)}
+  const ws=s.wires.filter(w=>W.has(w.k));for(const w of ws)K[w.k]=uid();const end=q=>q&&(q.p?{p:K[q.p],i:q.i}:{w:K[q.w]});
+  return{parts,wires:ws.map(w=>({...structuredClone(w),k:K[w.k],a:end(w.a),b:end(w.b),pts:w.pts.map(q=>[q[0]+dx,q[1]+dy])})),tags:s.tags.filter(g=>set.has(g.p)).map(g=>({...g,p:K[g.p]}))}}
 /* 同じことを、元のデータを書き換えずに手早く行う（たくさんの置き方を試すとき用） */
 export function shiftPart(s,k,dx,dy,T){return sync({parts:s.parts.map(p=>p.k===k?{...p,x:p.x+dx,y:p.y+dy}:p),wires:s.wires.map(w=>({...w,pts:w.a?.p===k&&w.b?.p===k?w.pts.map(q=>[q[0]+dx,q[1]+dy]):w.pts})),tags:s.tags},T)}
-/* 線の i 番目の辺を、辺と直角にずらす。端は元の足に残す */
+/* 線の i 番目の辺を、辺と直角にずらす。足に付いた端は足に残す。
+   線の途中に付いた端（黒丸）は、相手の線に沿って一緒に動く。この辺に付いているほかの線の黒丸も、一緒に動く */
 export function moveSeg(s,k,i,dx,dy){
-  s=structuredClone(s);const w=s.wires.find(w=>w.k===k),v=w.pts,h=v[i][1]===v[i+1][1],d=h?[0,dy]:[dx,0],o=v.map((p,m)=>m===i||m===i+1?[p[0]+d[0],p[1]+d[1]]:cp(p));
-  if(i===0)o.unshift(cp(v[0]));if(i===v.length-2)o.push(cp(v.at(-1)));
-  w.pts=tidy(o);return reattach(s)}
+  s=structuredClone(s);const w=s.wires.find(w=>w.k===k),v=w.pts,h=v[i][1]===v[i+1][1],d=h?[0,dy]:[dx,0],mv=p=>[p[0]+d[0],p[1]+d[1]],o=v.map((p,m)=>m===i||m===i+1?mv(p):cp(p)),side=[v[i],v[i+1]];
+  if(i===0&&w.a?.p)o.unshift(cp(v[0]));if(i===v.length-2&&w.b?.p)o.push(cp(v.at(-1)));
+  w.pts=tidy(o);
+  for(const u of s.wires)for(const[e,q]of[[0,u.a],[1,u.b]])if(q?.w===k){const E=e?u.pts.at(-1):u.pts[0];if(over(side,E)&&over(w.pts,mv(E)))u.pts=moveEnd(u.pts,e,mv(E))}
+  return reattach(s)}
 export function removePart(s,k){const gone=new Set(s.wires.filter(w=>w.a?.p===k||w.b?.p===k).map(w=>w.k));s.parts=s.parts.filter(p=>p.k!==k);s.tags=s.tags.filter(g=>g.p!==k);for(const w of gone)removeWire(s,w);return s}
 export function removeWire(s,k){s.wires=s.wires.filter(w=>w.k!==k);for(const w of s.wires)for(const n of['a','b'])if(w[n]?.w===k)w[n]=null;return s}
 
@@ -81,13 +97,16 @@ export function union(){const up={},find=k=>{up[k]??=k;while(up[k]!==k)k=up[k]=u
 export function nets(s){const u=union();
   for(const w of s.wires)for(const q of[w.a,w.b])if(q)u.join('w:'+w.k,q.w?'w:'+q.w:q.p+':'+q.i);
   for(const g of s.tags)if(g.name)u.join('n:'+g.name,g.p+':'+g.i);
-  return(p,i)=>u.find(p+':'+i)}
+  const r=(p,i)=>u.find(p+':'+i);r.of=k=>u.find('w:'+k);return r}
+/* どこにもつながっていない線の端。ほかの線がその端に付いている所や、同じつながりの線に重なる所は数えない */
+export function loose(s){const a=s.wires.flatMap(w=>[[w.a,w.pts[0]],[w.b,w.pts.at(-1)]].filter(([e])=>!e).map(([,q])=>({w,q})));if(!a.length)return a;const n=nets(s);
+  return a.filter(({w,q})=>!s.wires.some(u=>u!==w&&n.of(u.k)===n.of(w.k)&&over(u.pts,q)))}
 
 /* ---------- 読み込みの確認 ---------- */
 const int=(v,d)=>Number.isFinite(+v)?Math.min(600,Math.max(-600,Math.round(+v))):d,str=(v,n)=>String(v??'').slice(0,n);
 export function clean(s,lib,uid,own){
   if(!s||typeof s!=='object')return empty();const seen=new Set();
-  const parts=(Array.isArray(s.parts)?s.parts:[]).filter(p=>p&&lib[p.t]).slice(0,500).map(p=>{let k=str(p.k||uid(),40);if(seen.has(k))k=uid();seen.add(k);return{k,ref:str(p.ref,8),t:p.t,x:int(p.x,0),y:int(p.y,0),r:((int(p.r,0)%4)+4)%4}});
+  const parts=(Array.isArray(s.parts)?s.parts:[]).filter(p=>p&&lib[p.t]).slice(0,500).map(p=>{let k=str(p.k||uid(),40);if(seen.has(k))k=uid();seen.add(k);return{k,ref:str(p.ref,8),t:p.t,x:int(p.x,0),y:int(p.y,0),r:((int(p.r,0)%4)+4)%4,...(p.g?{g:str(p.g,40)}:{})}});
   const end=q=>q&&typeof q==='object'?q.w?{w:str(q.w,40)}:q.p?{p:str(q.p,40),i:int(q.i,0)}:null:null,ks=new Set();
   const wires=(Array.isArray(s.wires)?s.wires:[]).slice(0,2000).map(w=>{if(!Array.isArray(w?.pts)||w.pts.length<2)return null;const pts=w.pts.slice(0,60).map(q=>[int(q?.[0],0),int(q?.[1],0)]);for(let i=1;i<pts.length;i++)if(pts[i][0]!==pts[i-1][0]&&pts[i][1]!==pts[i-1][1])return null;
     let k=str(w.k||uid(),40);if(ks.has(k))k=uid();ks.add(k);return{k,a:end(w.a),b:end(w.b),pts,color:WCOL[w.color]?w.color:'黒',...(w.note?{note:str(w.note,30)}:{}),...(w.near?{near:true}:{})}}).filter(Boolean);

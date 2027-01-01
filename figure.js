@@ -130,5 +130,5 @@ export function compare(fig,sch,TT){
   for(let i=0;i<G.length&&!look;i++){for(let j=0;j<G.length&&!look;j++)if(n[i]!==n[j])for(const[a,b,x,y]of G[i])for(const[c,d,e,f]of G[j]){const v=a===x&&c===e&&a===c?[a,Math.max(b,d),Math.min(y,f)]:null,h=b===y&&d===f&&b===d?[b,Math.max(a,c),Math.min(x,e)]:null;if(v&&v[2]>=v[1]&&(b!==y||d!==f))look=[v[0],(v[1]+v[2])/2];if(h&&h[2]>=h[1]&&(a!==x||c!==e))look=[(h[1]+h[2])/2,h[0]]}
     for(const q of feet)if(!look&&q.n!==n[i]&&K.over(fig.wires[i].pts,[q.f.x,q.f.y]))look=[q.f.x,q.f.y]}
   if(look)out.push({kind:'look',text:'別の線や足と重なり、つながって見える所があります',pins:[],at:look});
-  for(const w of fig.wires)if(!w.a||!w.b)out.push({kind:'end',text:'どこにもつながっていない線の端があります',pins:[],at:w.a?w.pts.at(-1):w.pts[0]});
+  for(const{q}of K.loose(fig))out.push({kind:'end',text:'どこにもつながっていない線の端があります',pins:[],at:q});
   return out}

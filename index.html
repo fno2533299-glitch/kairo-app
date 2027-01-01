@@ -31,19 +31,20 @@
 
 <section id="sch" hidden>
   <div class="bar flat">
-    <button id="sPlace" class="go">部品を置く</button>
+    <button id="sPlace" class="tog shb" aria-pressed="true">部品の一覧</button>
     <div class="seg" id="sTool">
-      <button data-v="move" aria-pressed="true">動かす</button><button data-v="wire" aria-pressed="false">線を引く</button><button data-v="pin" aria-pressed="false">足を調べる、札を付ける</button>
+      <button data-v="move" aria-pressed="true">動かす</button><button data-v="multi" aria-pressed="false">複数選ぶ</button><button data-v="wire" aria-pressed="false">線を引く</button><button data-v="pin" aria-pressed="false">足を調べる、札を付ける</button>
     </div>
     <button id="sFit">全体を表示</button>
     <button id="sUnder" class="tog" aria-pressed="false">下書き</button><button id="sAlign" hidden>この画面に合わせる</button>
     <span class="gap"></span>
     <button data-set>設定</button>
   </div>
-  <div id="sheet"><svg role="img" aria-label="製作用回路図"><g class="u"></g><g class="w"></g></svg><div id="sTip" class="tip" hidden></div></div>
+  <div class="work"><div id="sheet"><svg role="img" aria-label="製作用回路図"><g class="w"><g class="u"></g></g></svg><div id="sTip" class="tip" hidden></div></div></div>
   <div class="bar foot">
     <span id="sMsg" class="msg" aria-live="polite"></span>
-    <span id="sPart" class="grp" hidden><label>記号 <input id="sRef" class="ref" maxlength="8" autocomplete="off" autocapitalize="characters"></label><button id="sRot">90度回転</button><button id="sDel">削除</button></span>
+    <span id="sPart" class="grp" hidden><label>記号 <input id="sRef" class="ref" maxlength="8" autocomplete="off" autocapitalize="characters"></label><button id="sRot">90度回転</button></span>
+    <span id="sMany" class="grp" hidden><button id="sGrp" class="go">グループにする</button><button id="sUn">グループを解除</button><button id="sCopy">複製</button><button id="sDel">削除</button></span>
     <span id="sWire" class="grp" hidden><span id="sCol" class="sw" role="group" aria-label="線の色"></span><input id="sNote" maxlength="30" autocomplete="off" placeholder="太さや電流のメモ" aria-label="線のメモ"><button id="sNear" class="tog" aria-pressed="false">近くに置く</button><button id="sCut">削除</button></span>
     <span id="sPin" class="grp" hidden><input id="sTag" maxlength="12" autocomplete="off" placeholder="札の名前" aria-label="札の名前"><span id="sNames" class="grp tog"></span><button id="sNc" class="tog" aria-pressed="false">未使用</button></span>
   </div>
@@ -51,7 +52,7 @@
 
 <section id="board">
   <div class="bar flat">
-    <button id="place" class="go">部品を置く</button>
+    <button id="place" class="tog shb" aria-pressed="true">部品の一覧</button>
     <div class="seg" id="tool">
       <button data-v="move" aria-pressed="true">動かす</button><button data-v="multi" aria-pressed="false">複数選ぶ</button><button data-v="wire" aria-pressed="false">配線</button><button data-v="pick" aria-pressed="false">調べる</button>
     </div>
@@ -63,7 +64,7 @@
     <span class="gap"></span>
     <button data-set>設定</button>
   </div>
-  <div class="panes" id="panes">
+  <div class="work"><div class="panes" id="panes">
     <div class="pane" data-side="front"><b>表（部品面）</b><svg role="img" aria-label="基板を表から見た図"><g class="w"><g class="base"></g><g class="parts"></g><g class="mark"></g></g></svg></div>
     <div class="pane" data-side="back"><b id="backname"></b><svg role="img" aria-label="裏の配線面の図"><g class="w"><g class="base"></g><g class="parts"></g><g class="mark"></g></g></svg></div>
     <div class="seg" id="face">
@@ -71,7 +72,7 @@
     </div>
     <div id="map" hidden><svg role="img" aria-label="基板全体の小窓。枠の中がいま見えている所"><g class="mb"></g><rect class="mv"/></svg></div>
     <div id="tip" class="tip" hidden></div>
-  </div>
+  </div></div>
   <div class="bar foot" id="foot">
     <button id="lap" class="go" hidden></button>
     <span id="msg" class="msg" aria-live="polite"></span>
@@ -87,7 +88,7 @@
       <span id="spans"><button id="shorter" aria-label="足の間隔を狭める">－</button><span id="spanv"></span><button id="longer" aria-label="足の間隔を広げる">＋</button></span>
       <button id="mk" class="go">ブロックにする</button>
       <button id="un">ブロックを解除</button>
-      <button id="keep">部品箱に保存</button>
+      <button id="keep">一覧に保存</button>
       <button id="dup">複製</button>
       <button id="del">削除</button>
     </span>
@@ -113,14 +114,14 @@
 
 <section id="rep" hidden>
   <div class="bar flat" id="rBar">
-    <button id="rPlace" class="go">記号を置く</button>
+    <button id="rPlace" class="tog shb" aria-pressed="true">記号の一覧</button>
     <div class="seg" id="rTool"><button data-v="move" aria-pressed="true">動かす</button><button data-v="wire" aria-pressed="false">線を引く</button></div>
     <button id="rFit">全体を表示</button><button id="rTidy">自動で整える</button><button id="rCmp">回路図と比べる</button>
     <span class="gap"></span>
     <button id="rOut">書き出す</button>
   </div>
-  <div id="fsheet"><svg role="img" aria-label="レポート用回路図"><g class="w"></g></svg><div id="rSize" hidden></div>
-    <div id="rNone"><p>製作用の回路図を写して、レポート用の図を作ります。部品は記号に変わります。写したあとは別の図なので、片方を直しても、もう片方は変わりません。</p><div class="acts"><button id="rMake" class="go">回路図から作る</button><button id="rBlank">白紙から始める</button></div><p id="rNoneMsg" role="status"></p></div></div>
+  <div class="work"><div id="fsheet"><svg role="img" aria-label="レポート用回路図"><g class="w"></g></svg><div id="rSize" hidden></div>
+    <div id="rNone"><p>製作用の回路図を写して、レポート用の図を作ります。部品は記号に変わります。写したあとは別の図なので、片方を直しても、もう片方は変わりません。</p><div class="acts"><button id="rMake" class="go">回路図から作る</button><button id="rBlank">白紙から始める</button></div><p id="rNoneMsg" role="status"></p></div></div></div>
   <div class="bar foot">
     <span id="rMsg" class="msg" aria-live="polite"></span>
     <span id="rPart" class="grp" hidden><label>名前 <input id="rRef" maxlength="60" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label><label id="rValL">値 <input id="rVal" maxlength="60" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label><input id="rPins" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="足の名前（左 | 右）"><button id="rRot">90度回転</button><button id="rFlip">左右反転</button><span id="rLen" class="grp"><button id="rShort">短く</button><button id="rLong">長く</button></span><button id="rKind">記号を変える</button><button id="rDel">削除</button></span>
@@ -145,10 +146,11 @@
   <div id="paper"><canvas id="cv" aria-label="手書きの用紙"></canvas><div id="lbar" hidden><button id="lCopy">複製</button><button id="lCut">削除</button></div><div id="hist"><button id="undo2">戻す</button><button id="redo2">やり直す</button></div></div>
 </section>
 
-<dialog id="dParts" aria-labelledby="hParts">
-  <div class="dh"><h2 id="hParts">部品を置く</h2><button id="aiPart">AIの答えから追加</button><button id="newType" class="go">新しく登録</button><button data-close>閉じる</button></div>
-  <div class="db"><div id="from"><h3 id="fromT"></h3><div class="acts"><button id="fromAll" class="go"></button></div><div id="fcards" class="cards"></div></div><div id="blks"><h3>ブロック</h3><div id="bcards" class="cards"></div></div><h3>部品</h3><div id="cards" class="cards"></div></div>
-</dialog>
+<aside id="shelf" aria-label="置ける物の一覧">
+  <div id="shParts"><div id="from"><h3 id="fromT"></h3><button id="fromAll" class="go"></button><div id="fcards"></div></div><div id="blks"><h3>ブロック</h3><div id="bcards"></div></div><h3>部品</h3><div id="cards"></div>
+    <h3>部品を増やす</h3><button id="newType">新しく登録</button><button id="aiPart">AIの答えから追加</button></div>
+  <div id="shSyms" hidden></div>
+</aside>
 
 <dialog id="dType" aria-labelledby="hType">
   <div class="dh"><h2 id="hType">部品の登録</h2><button id="tSave" class="go">保存する</button><button data-close>やめる</button></div>
@@ -176,7 +178,7 @@
       <label>下へのずれ（mm）<input id="tDy" type="number" step="0.1" min="-60" max="60"></label>
       <label class="wide">メモ<input id="tNote" maxlength="300" autocomplete="off"></label>
       <div class="wide"><h3>足の名前</h3><label class="ck"><input id="tShow" type="checkbox">絵に番号でなく名前を出す（2文字まで）</label><label class="ck"><input id="tOut" type="checkbox">基板の外の部品（モータや電源など。回路図だけに置く）</label><div id="tPins"></div></div>
-      <div class="wide acts"><button id="tCopy">別の部品として複製</button><button id="tDel">部品箱から削除</button></div>
+      <div class="wide acts"><button id="tCopy">別の部品として複製</button><button id="tDel">一覧から削除</button></div>
     </div>
   </div>
 </dialog>

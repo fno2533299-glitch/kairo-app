@@ -6,6 +6,7 @@ import {SYMS,T,bounds,cleanSym} from './syms.js';
 import {scene,labels,icWidth,draw as art,sizeOf,eps,pdf,svg,GRID} from './scene.js';
 import {emptyFig,fromSch,compare,polish,route} from './figure.js';
 import {odd} from './tex.js';
+import {layer,raw,viewer} from './paint.js';
 const $=i=>document.getElementById(i),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 export function createFig(h){
   const el=$('fsheet'),g=el.querySelector('.w'),V={s:14,cx:30,cy:16};let tool='move',sel=null,spot=[],zoomed=false,act=null,pinch=null,draft=null,change=false,size=[0,0];const ptr=new Map();
@@ -13,26 +14,25 @@ export function createFig(h){
   const same=(a,b)=>a&&b&&a.p===b.p&&a.i===b.i;
 
   /* ---------- 見る場所 ---------- */
-  function place(){const w=el.clientWidth,H=el.clientHeight;if(!w)return;g.setAttribute('transform',`translate(${w/2},${H/2}) scale(${V.s}) translate(${-V.cx},${-V.cy})`);
-    const z=V.s*(V.s<9?4:2);el.style.backgroundSize=`${z}px ${z}px`;el.style.backgroundPosition=`${w/2-V.cx*V.s}px ${H/2-V.cy*V.s}px`}
+  const show=viewer(el,el.querySelector('svg'),g,(svg,x,y)=>{const z=V.s*(V.s<9?4:2);svg.style.backgroundSize=`${z}px ${z}px`;svg.style.backgroundPosition=`${x}px ${y}px`}),paint=layer(g);
+  function place(live){const w=el.clientWidth,H=el.clientHeight;if(w)show(w/2-V.cx*V.s,H/2-V.cy*V.s,V.s,1,live)}
   function look([a,b,c,d],max=20){V.s=clamp(Math.min(el.clientWidth/(c-a),el.clientHeight/(d-b)),2,max);V.cx=(a+c)/2;V.cy=(b+d)/2;place()}
   const frame=b=>{const w=o().wide/GRID,c=(b[0]+b[2])/2;return[c-w/2,b[1]-1.5,w,b[3]-b[1]+3]};
   function fit(){const b=s()&&scene(s(),o()).box;if(b){const f=frame(b);look([Math.min(b[0],f[0])-2,b[1]-3,Math.max(b[2],f[0]+f[2])+2,b[3]+3])}else look([0,0,o().wide/GRID+4,36]);zoomed=false}
 
   /* ---------- 絵 ---------- */
   function draw(){
-    const q=s();$('rNone').hidden=!!q;$('rBar').hidden=!q;if(!q){g.innerHTML='';$('rMsg').textContent='';$('rPart').hidden=$('rWire').hidden=$('rSize').hidden=true;return}
+    const q=s();$('rNone').hidden=!!q;$('rBar').hidden=!q;if(!q){paint([]);$('rMsg').textContent='';$('rPart').hidden=$('rWire').hidden=$('rSize').hidden=true;return}
     if(sel?.p&&!part(sel.p)||sel?.w&&!wire(sel.w))sel=null;
     const v=scene(q,o());size=sizeOf(v);const p=sel?.p&&part(sel.p),w=sel?.w&&wire(sel.w),R=(b,m,x='')=>`<rect x="${b[0]-m}" y="${b[1]-m}" width="${b[2]-b[0]+2*m}" height="${b[3]-b[1]+2*m}" rx=".5" ${x}/>`,hot='fill="var(--hot)" fill-opacity=".12" stroke="var(--hot)" stroke-width=".14"';
-    let t='';if(v.box){const f=frame(v.box);t+=`<rect x="${f[0]}" y="${f[1]}" width="${f[2]}" height="${f[3]}" fill="none" stroke="#5b7f99" stroke-width=".12" stroke-dasharray=".8 .6"/>`}
+    let t='',top='';if(v.box){const f=frame(v.box);t+=`<rect x="${f[0]}" y="${f[1]}" width="${f[2]}" height="${f[3]}" fill="none" stroke="#5b7f99" stroke-width=".12" stroke-dasharray=".8 .6"/>`}
     if(p){t+=R(area(p),.5,hot);for(const l of labels(p,o()))t+=R(l.box,.25,sel.l===l.i?hot:'fill="none" stroke="var(--hot)" stroke-width=".1" stroke-dasharray=".5 .4"')}
     if(w)t+=line(w.pts,'var(--hot)',.9,.4);
-    t+=art(v);
-    if(tool==='wire')t+=q.parts.flatMap(p=>pins(p)).map(f=>`<circle cx="${f.x}" cy="${f.y}" r=".45" fill="#fff" stroke="#1c5fd4" stroke-width=".18"/>`).join('');
-    t+=q.wires.flatMap(w=>[[w.a,w.pts[0]],[w.b,w.pts.at(-1)]]).filter(([e])=>!e).map(([,z])=>`<circle cx="${z[0]}" cy="${z[1]}" r=".6" fill="#fff" stroke="var(--hot)" stroke-width=".25"/>`).join('');
-    if(draft?.pts)t+=line(draft.pts,'var(--hot)',.4,1);
-    t+=[...(draft?[draft.from,draft.to]:[]),...spot.map(([x,y])=>({x,y}))].filter(Boolean).map(e=>`<circle cx="${e.x}" cy="${e.y}" r="1.1" fill="none" stroke="var(--hot)" stroke-width=".3"/>`).join('');
-    g.innerHTML=t;bar()}
+    if(tool==='wire')top+=q.parts.flatMap(p=>pins(p)).map(f=>`<circle cx="${f.x}" cy="${f.y}" r=".45" fill="#fff" stroke="#1c5fd4" stroke-width=".18"/>`).join('');
+    top+=K.loose(q).map(({q:z})=>`<circle cx="${z[0]}" cy="${z[1]}" r=".6" fill="#fff" stroke="var(--hot)" stroke-width=".25"/>`).join('');
+    if(draft?.pts)top+=line(draft.pts,'var(--hot)',.4,1);
+    top+=[...(draft?[draft.from,draft.to]:[]),...spot.map(([x,y])=>({x,y}))].filter(Boolean).map(e=>`<circle cx="${e.x}" cy="${e.y}" r="1.1" fill="none" stroke="var(--hot)" stroke-width=".3"/>`).join('');
+    paint([raw('under',t),...v.items.map((i,n)=>{const d=art({...v,items:[i]});return{k:n,sig:d,html:()=>d}}),raw('top',top)]);bar()}
   const line=(v,c,w,a)=>`<path d="M${v.map(q=>q.join(' ')).join('L')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" opacity="${a}"/>`;
   const over=()=>size[0]>o().wide+.05;
   const sizeText=()=>`横${size[0].toFixed(1)} × 縦${size[1].toFixed(1)} mm`;
@@ -42,7 +42,7 @@ export function createFig(h){
     if(p){put('rRef',p.ref);put('rVal',p.val);show('rPins',p.t==='IC');if(p.t==='IC')put('rPins',['l','r'].map(k=>p.ic.filter(q=>q.s===k).map(q=>q.n).join(', ')).join(' | '));
       show('rRot',p.t!=='IC');show('rFlip',t.pins.length===3);show('rLen',!!t.long);show('rValL',!['TXT','N','G','FG'].includes(p.t));show('rKind',t.pins.length>0)}
     const no=p?[...new Set([p.ref,p.val,...(p.ic||[]).map(q=>q.n)].flatMap(odd))]:[];
-    $('rMsg').textContent=no.length?`図に使えない文字：${no.join(' ')}`:p||w?'':tool==='wire'?'足から足へなぞると線になります。線の途中にもつなげます':s().parts.length?'記号、名前、線をドラッグで動かします。記号を選ぶと、名前と値を直せます':'「記号を置く」から始めます'}
+    $('rMsg').textContent=no.length?`図に使えない文字：${no.join(' ')}`:p||w?'':tool==='wire'?'足から足へなぞると線になります。線の途中にもつなげます':s().parts.length?'記号、名前、線をドラッグで動かします。記号を選ぶと、名前と値を直せます':'左の一覧から記号を選ぶか、ここへ引き出します'}
 
   /* ---------- 触る ---------- */
   const at=e=>{const r=el.getBoundingClientRect();return[V.cx+(e.clientX-r.left-r.width/2)/V.s,V.cy+(e.clientY-r.top-r.height/2)/V.s]};
@@ -67,7 +67,7 @@ export function createFig(h){
     later()});
   el.addEventListener('pointermove',e=>{
     if(!ptr.has(e.pointerId))return;ptr.set(e.pointerId,e);
-    if(pinch){if(ptr.size<2)return;const m=mid(),r=el.getBoundingClientRect(),z=clamp(V.s*m.d/(pinch.d||1),2,80),bx=V.cx+(pinch.x-r.left-r.width/2)/V.s,by=V.cy+(pinch.y-r.top-r.height/2)/V.s;V.s=z;V.cx=bx-(m.x-r.left-r.width/2)/z;V.cy=by-(m.y-r.top-r.height/2)/z;pinch=m;zoomed=true;place();return}
+    if(pinch){if(ptr.size<2)return;const m=mid(),r=el.getBoundingClientRect(),z=clamp(V.s*m.d/(pinch.d||1),2,80),bx=V.cx+(pinch.x-r.left-r.width/2)/V.s,by=V.cy+(pinch.y-r.top-r.height/2)/V.s;V.s=z;V.cx=bx-(m.x-r.left-r.width/2)/z;V.cy=by-(m.y-r.top-r.height/2)/z;pinch=m;zoomed=true;place(true);return}
     if(!act||act.id!==e.pointerId)return;const q=at(e);
     if(draft){const l=draft.trail.at(-1);if(Math.hypot(q[0]-l[0],q[1]-l[1])>.25)draft.trail.push(q);
       const c=pick(q),f=draft.from;draft.to=c;const A=[f.x,f.y],B=[c.x,c.y],P=s().parts;draft.pts=A[0]===B[0]&&A[1]===B[1]?null:K.dodge(K.ortho([...draft.trail,B],A,B),P.flatMap(p=>pins(p).map(f=>[f.x,f.y])),P.filter(p=>p.k!==f.p&&p.k!==c.p).map(area),P.filter(p=>p.k===f.p||p.k===c.p).map(area));later();return}
@@ -75,7 +75,7 @@ export function createFig(h){
     if(act.base&&sel?.l!==undefined){const f=structuredClone(act.base),p=f.parts.find(p=>p.k===sel.p),a=p.l||[[0,0],[0,0]];a[sel.l]=[a[sel.l][0]+Math.round(dx*2)/2,a[sel.l][1]+Math.round(dy*2)/2];p.l=a;h.S().fig=f;later()}
     else if(act.base&&sel?.p){h.S().fig=K.movePart(act.base,sel.p,rx,ry,T);later()}
     else if(act.base&&sel?.w){h.S().fig=K.moveSeg(act.base,sel.w,act.seg,rx,ry);later()}
-    else{V.cx=act.cx-(e.clientX-act.x)/V.s;V.cy=act.cy-(e.clientY-act.y)/V.s;zoomed=true;place()}});
+    else{V.cx=act.cx-(e.clientX-act.x)/V.s;V.cy=act.cy-(e.clientY-act.y)/V.s;zoomed=true;place(true)}});
   const end=e=>{if(!ptr.delete(e.pointerId))return;if(pinch){if(!ptr.size)pinch=null;return}if(!act||act.id!==e.pointerId)return;
     if(e.type==='pointercancel')drop();
     else{
@@ -85,7 +85,7 @@ export function createFig(h){
       act=draft=null}
     h.draw()};
   el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
-  el.addEventListener('wheel',e=>{e.preventDefault();const q=at(e),z=clamp(V.s*Math.exp(-e.deltaY/400),2,80),k=V.s/z;V.cx=q[0]+(V.cx-q[0])*k;V.cy=q[1]+(V.cy-q[1])*k;V.s=z;zoomed=true;place()},{passive:false});
+  el.addEventListener('wheel',e=>{e.preventDefault();const q=at(e),z=clamp(V.s*Math.exp(-e.deltaY/400),2,80),k=V.s/z;V.cx=q[0]+(V.cx-q[0])*k;V.cy=q[1]+(V.cy-q[1])*k;V.s=z;zoomed=true;place(true)},{passive:false});
   el.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
 
   /* ---------- ボタン ---------- */
@@ -107,14 +107,17 @@ export function createFig(h){
   const icon=k=>{const p=cleanSym({k:'x',t:k,x:0,y:0,ref:SYMS[k].ref||'',ic:[{n:'"A"',s:'l'},{n:'"K"',s:'l'},{n:'V_CC',s:'r'},{n:'V_O',s:'r'}]},h.uid),v=scene({parts:[p],wires:[],tags:[]},{pt:11,lw:.25}),b=v.box||[-1,-1,1,1],w=Math.max(12,b[2]-b[0]+1.5),H=Math.max(8,b[3]-b[1]+1.5);return`<svg viewBox="${(b[0]+b[2]-w)/2} ${(b[1]+b[3]-H)/2} ${w} ${H}" aria-hidden="true">${art(v)}</svg>`};
   function open(c){change=c;$('hSym').textContent=c?'記号を変える':'記号を置く';const n=c&&T(part(sel.p)).feet(part(sel.p)).length;
     $('symCards').innerHTML=Object.entries(SYMS).filter(([k,t])=>!c||k!=='IC'&&t.pins.length===n).map(([k,t])=>`<div class="card"><button class="put" data-k="${k}">${icon(k)}<strong>${esc(t.name)}</strong></button></div>`).join('')||'<p>同じ本数の足を持つ記号がありません。</p>';$('dSym').showModal();$('dSym').querySelector('.db').scrollTop=0}
-  $('rPlace').onclick=()=>open(false);$('rKind').onclick=()=>open(true);
+  /* 左の一覧に並べる記号 */
+  const cards=()=>Object.entries(SYMS).map(([k,t])=>`<div class="card"><button class="put" data-k="${k}">${icon(k)}<strong>${esc(t.name)}</strong></button></div>`).join('');
+  $('rKind').onclick=()=>open(true);
   const count=a=>{let n=1;while(s().parts.some(p=>p.ref===`${a}_${n}`))n++;return`${a}_${n}`};
   const NAME={R:'R',C:'C',CP:'C',L:'L',D:'"D"',DS:'"D"',DZ:'"D"',LED:'"D"',QN:'"Q"',QN0:'"Q"',QP:'"Q"',NPN:'"Q"',IC:'"U"',E:'V',VS:'V',AC:'V',PG:'V',SW:'"S"'};
-  $('symCards').onclick=e=>{const b=e.target.closest('.put');if(!b)return;const k=b.dataset.k;$('dSym').close();
-    if(change){onPart(p=>{p.t=k;delete p.l;delete p.m;K.sync(s(),T)});return}
+  $('symCards').onclick=e=>{const b=e.target.closest('.put');if(!b)return;const k=b.dataset.k;$('dSym').close();onPart(p=>{p.t=k;delete p.l;delete p.m;K.sync(s(),T)})};
+  function putSym(k,to){
+    if(!s()){const b=h.snap();h.S().fig=emptyFig();h.commit(b);h.draw()}const c=to?at({clientX:to[0],clientY:to[1]}):[V.cx,V.cy],m0=to?1:3;
     const p=cleanSym({k:h.uid(),t:k,x:0,y:0,r:0,ref:SYMS[k].ref??(NAME[k]?count(NAME[k]):''),ic:k==='IC'?[{n:'"1"',s:'l'},{n:'"2"',s:'l'},{n:'"4"',s:'r'},{n:'"3"',s:'r'}]:undefined},h.uid);if(k==='IC')p.w=icWidth(p.ic,o());
-    const b0=bounds(p),B=s().parts.flatMap(p=>[area(p),...labels(p,o()).map(l=>l.box)]);let r=[Math.round(V.cx),Math.round(V.cy)],m=1e9;for(let j=-40;j<=40;j++)for(let i=-60;i<=60;i++){const d=Math.hypot(i,j*1.3);if(d>=m)continue;const x=Math.round(V.cx)+i,y=Math.round(V.cy)+j;if(!B.some(q=>x+b0[0]-3<q[2]&&x+b0[2]+3>q[0]&&y+b0[1]-3<q[3]&&y+b0[3]+3>q[1])){m=d;r=[x,y]}}
-    [p.x,p.y]=r;edit(q=>q.parts.push(p));sel={p:p.k};setTool('move');h.play('put')};
+    const b0=bounds(p),B=s().parts.flatMap(p=>[area(p),...labels(p,o()).map(l=>l.box)]);let r=c.map(Math.round),m=1e9;for(let j=-40;j<=40;j++)for(let i=-60;i<=60;i++){const d=Math.hypot(i,j*1.3);if(d>=m)continue;const x=Math.round(c[0])+i,y=Math.round(c[1])+j;if(!B.some(q=>x+b0[0]-m0<q[2]&&x+b0[2]+m0>q[0]&&y+b0[1]-m0<q[3]&&y+b0[3]+m0>q[1])){m=d;r=[x,y]}}
+    [p.x,p.y]=r;edit(q=>q.parts.push(p));sel={p:p.k};setTool('move');h.play('put')}
 
   /* 作る、作り直す、整える */
   const build=()=>{const S=h.S();if(!S.sch.parts.length){$('rNoneMsg').textContent='先に「回路図」で部品を置いてください。';return}$('rNoneMsg').textContent=$('rMsg').textContent='作っています…';setTimeout(()=>{const b=h.snap();S.fig=fromSch(S.sch,h.T,h.uid,o());sel=null;h.commit(b);$('rNoneMsg').textContent='';h.draw();fit()},40)};
@@ -132,6 +135,6 @@ export function createFig(h){
   for(const b of document.querySelectorAll('[data-out]'))b.onclick=()=>{const v=scene(s(),o()),k=b.dataset.out;h.write(h.file()+'.'+k,k==='eps'?eps(v,h.file(),h.today()):k==='pdf'?pdf(v):svg(v),{eps:'application/postscript',pdf:'application/pdf',svg:'image/svg+xml'}[k],tell)};
   $('xTex').onclick=()=>navigator.clipboard.writeText(`\\begin{figure}[tb]\n  \\centering\n  \\includegraphics${over()?`[width=${o().wide}mm]`:''}{${h.file()}}\n  \\caption{}\n  \\label{fig:}\n\\end{figure}\n`).then(()=>tell('LaTeXの文をコピーしました。'),()=>tell('コピーできませんでした。'));
 
-  return{draw,place,V,get zoomed(){return zoomed},set zoomed(v){zoomed=v},fit,key(e){if(!sel)return;if(e.key==='Delete'||e.key==='Backspace')kill();else if(e.key==='r'&&sel.p)$('rRot').click()},
+  return{draw,place,V,get busy(){return!!(act||draft)},cards,add:putSym,get zoomed(){return zoomed},set zoomed(v){zoomed=v},fit,key(e){if(!sel)return;if(e.key==='Delete'||e.key==='Backspace')kill();else if(e.key==='r'&&sel.p)$('rRot').click()},
     size(){zoomed?place():fit()},reset(){sel=act=draft=null;spot=[];zoomed=false}};
 }

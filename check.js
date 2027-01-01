@@ -2,7 +2,7 @@
    結果 = {list:[{kind, text, pins:[{p, i}], on:'board'|'sch', at?}], links:[[穴,穴],…]（まだつないでいない所）, bad:直す所の数} */
 import {feet,PITCH} from './parts.js';
 import {cells} from './wires.js';
-import {union,nets,pinsOf,over} from './sch.js';
+import {union,nets,pinsOf,over,loose} from './sch.js';
 import {readNote,J,nice} from './calc.js';
 export const KIND={short:'ショート',extra:'回路図にないつながり',miss:'つなぎ忘れ',part:'部品',verify:'足の並びの照合',near:'並べ方と線の注意',open:'つないでいない足',look:'回路図の見直し'};
 export const plug=t=>t.mark==='entry'||/^(TB|CN|J)$/.test(t.pre);                    /* 端子台やピンヘッダ：基板の外とつながる所 */
@@ -84,7 +84,7 @@ export function check(S,T,lim=LIM){
     else if(a.length<2&&!nc(p,i))add('open',`${say(p,i)} がどこにもつながっていません。使わない足なら「未使用」にします`,[q],'sch')});
   for(const a of group.values())if(a.some(q=>T(q.p).out)&&a.some(q=>!T(q.p).out)&&!a.some(q=>plug(T(q.p))))add('look',`${some(a.filter(q=>T(q.p).out))} が、端子台を通らずに ${some(a.filter(q=>!T(q.p).out))} へつながっています`,a,'sch');
   const all=sch.parts.flatMap(p=>pinsOf(T(p),p).map((f,i)=>({p,i,q:[f.x,f.y]})));
-  for(const w of sch.wires){for(const[e,n]of[[0,'a'],[1,'b']])if(!w[n])add('look','線の端が、どこにもつながっていません',[],'sch',e?w.pts.at(-1):w.pts[0]);
-    for(const f of all)if(!(w.a?.p===f.p.k&&w.a.i===f.i)&&!(w.b?.p===f.p.k&&w.b.i===f.i)&&over(w.pts,f.q))add('look',`${say(f.p,f.i)} の上を、つながっていない線が通っています`,[f],'sch')}
+  for(const{q}of loose(sch))add('look','線の端が、どこにもつながっていません',[],'sch',q);
+  for(const w of sch.wires){for(const f of all)if(!(w.a?.p===f.p.k&&w.a.i===f.i)&&!(w.b?.p===f.p.k&&w.b.i===f.i)&&over(w.pts,f.q))add('look',`${say(f.p,f.i)} の上を、つながっていない線が通っています`,[f],'sch')}
   const o=Object.keys(KIND);list.sort((a,b)=>o.indexOf(a.kind)-o.indexOf(b.kind));
   return{list,links,bad:list.filter(i=>['short','extra','miss','part','verify'].includes(i.kind)).length}}

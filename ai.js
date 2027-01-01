@@ -102,7 +102,7 @@ export function readPart(text,{lib={},uid=()=>Math.random().toString(36).slice(2
     if(pos&&pos.some(v=>v[0]>60||v[1]>60))err.push('大きすぎます。長さの単位がmmか確かめてください。');
     const b=q.body||{},w=num(b.w_mm),h=num(b.h_mm);if(!(w>0&&h>0))err.push('本体の大きさ（body の w_mm と h_mm）がありません。');else if(w>150||h>150)err.push('本体が150 mmを超えています。長さの単位を確かめてください。');
     if(pins.some(v=>v.length>16))warn.push('長い足の名前は、16文字で切りました。');if(pins.some(v=>!v))warn.push('名前のない足があります。');
-    const same=model&&Object.values(lib).find(t=>t.model===model);if(same)warn.push(`同じ型番の部品「${same.name}」が、すでに部品箱にあります。追加すると2つになります。`);
+    const same=model&&Object.values(lib).find(t=>t.model===model);if(same)warn.push(`同じ型番の部品「${same.name}」が、すでに部品の一覧にあります。追加すると2つになります。`);
     const unsure=(Array.isArray(q.unsure)?q.unsure:q.unsure?[q.unsure]:[]).map(cut).filter(Boolean),source=cut(q.source);if(!source)warn.push('データシートのどこを見たか（source）が書かれていません。');
     if(err.length)return{title,err,warn,unsure,source};
     const by=(Array.isArray(q.bypass)?q.bypass:[]).map(v=>({a:num(v?.pins?.[0]),b:num(v?.pins?.[1]),v:cut(v?.value),mm:num(v?.within_mm)||10}));
