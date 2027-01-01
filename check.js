@@ -1,5 +1,5 @@
 /* 確認：製作用回路図と基板を見比べて、つなぎ忘れ、ショート、置き忘れなどを探す。画面には触らない。
-   結果 = {list:[{kind, text, pins:[{p, i}], on:'board'|'sch', at?}], links:[[穴,穴],…]（まだつないでいない所）, bad:直す所の数} */
+   結果 = {list:[{kind, text, pins:[{p, i}], on:'board'|'sch', at?}], links:[[穴,穴,組の番号（足が一番多い組は-1）],…]（まだつないでいない所）, bad:直す所の数} */
 import {feet,PITCH} from './parts.js';
 import {cells} from './wires.js';
 import {union,nets,pinsOf,over,loose} from './sch.js';
@@ -40,6 +40,7 @@ export function check(S,T,lim=LIM){
   const root=q=>{const h=hole[q.p.k+':'+q.i];return h?u.find(h+''):null};
 
   /* つなぎ忘れ：回路図で1つの組が、基板で2つ以上に分かれている */
+  const order=[...group].filter(([,a])=>a.length>1).map(([n])=>n),most=[...group].reduce((m,[n,a])=>a.length>m[1]?[n,a.length]:m,['',4])[0];
   for(const[n,a]of group){const b=a.filter(q=>root(q)),c=new Map();for(const q of b){const r=root(q);if(!c.has(r))c.set(r,[]);c.get(r).push(q)}
     let g=[...c.values()];
     /* 基板の外の部品が入る組では、端子台どうしは外でつながるので1つとみなす */
@@ -47,7 +48,7 @@ export function check(S,T,lim=LIM){
     if(g.length<2)continue;g.sort((x,y)=>y.length-x.length);
     add('miss',`${nameOf[n]?`${nameOf[n]}：`:''}${some(g[0])} と、${g.slice(1).map(some).join(' と、')} がつながっていません`,g.flat(),'board');
     /* 近い所どうしを点線で結ぶ */
-    const inn=[...g[0]],rest=g.slice(1);while(rest.length){let m=1e9,r=null;rest.forEach((x,j)=>{for(const p of x)for(const q of inn){const A=hole[p.p.k+':'+p.i],B=hole[q.p.k+':'+q.i],d=Math.hypot(A[0]-B[0],A[1]-B[1]);if(d<m){m=d;r=[j,A,B]}}});links.push([r[1],r[2]]);inn.push(...rest.splice(r[0],1)[0])}}
+    const inn=[...g[0]],rest=g.slice(1);while(rest.length){let m=1e9,r=null;rest.forEach((x,j)=>{for(const p of x)for(const q of inn){const A=hole[p.p.k+':'+p.i],B=hole[q.p.k+':'+q.i],d=Math.hypot(A[0]-B[0],A[1]-B[1]);if(d<m){m=d;r=[j,A,B]}}});links.push([r[1],r[2],n===most?-1:order.indexOf(n)]);inn.push(...rest.splice(r[0],1)[0])}}
 
   /* ショート：基板で1つの組に、回路図の別々の組が入っている */
   const mix=new Map();for(const p of sch.parts)T(p).pins.forEach((_,i)=>{const q={p,i},r=root(q);if(!r)return;if(!mix.has(r))mix.set(r,new Map());const m=mix.get(r),n=net(p.k,i);if(!m.has(n))m.set(n,[]);m.get(n).push(q)});

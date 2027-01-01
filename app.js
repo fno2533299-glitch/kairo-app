@@ -14,7 +14,7 @@ import {arrange as autoPlace,goal} from './place.js';
 import {calc,nice,FIELDS,J} from './calc.js';
 import {GUIDE,steps} from './guide.js';
 import {report,askPart,readPart,fixAsk} from './ai.js';
-const VERSION='6.3.0';                                              /* 更新したら sw.js の V も同じにする */
+const VERSION='6.3.1';                                              /* 更新したら sw.js の V も同じにする */
 const $=i=>document.getElementById(i),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 
 /* ---------- データ ---------- */
@@ -64,6 +64,7 @@ function review(){const k=snap()+libAt+[ui.near,ui.gate];if(k!==foundFor){foundF
 
 /* ---------- 描画 ---------- */
 const panes=[...document.querySelectorAll('#panes .pane')].map(el=>({el,back:el.dataset.side==='back',w:el.querySelector('.w'),base:el.querySelector('.base'),parts:layer(el.querySelector('.parts')),mark:layer(el.querySelector('.mark')),show:viewer(el,el.querySelector('svg'),el.querySelector('.w'))}));
+const RAT=['#d0189a','#1672d4','#d86400','#12853c','#7a3fd0','#b02a2a','#008a94','#7d6400','#e8569f','#4450c8','#5f8f00','#a0522d'];
 const at=v=>(v+.5)*U,dark=()=>B().kind==='akizuki-b',dir=P=>P.back&&flip?-1:1;
 let baseKey='';
 /* 基板そのものの絵。back = 裏の面、flip = 左右を裏返して見る（数字を読める向きに保つ） */
@@ -108,13 +109,15 @@ function draw(){
   if(tab==='sch'){sheet.draw();buttons();return}if(tab==='rep'){fig.draw();buttons();return}if(tab==='solder'){solder.draw();buttons();return}
   for(const k of sel)if(!S.parts.some(p=>p.k===k)&&!S.wires.some(w=>w.k===k))sel.delete(k);
   drawBase();laps=overlaps(S.parts,T);
+  /* まだつないでいない所の点線。組ごとに色を変え、足が一番多い組（ふつうはGND）は灰色で細く。部品を選ぶと、その部品に来る線だけをはっきり出す */
+  const mineH=new Set(sp().flatMap(fpins).map(f=>f.x+','+f.y)),rat=([a,b,n])=>{const d=`M${at(a[0])} ${at(a[1])}L${at(b[0])} ${at(b[1])}`,g=n<0;return`<g opacity="${mineH.size&&!mineH.has(a+'')&&!mineH.has(b+'')?.16:1}"><path d="${d}" stroke="#fff" stroke-width="${g?1.5:2.6}" opacity=".85"/><path d="${d}" stroke="${g?'#5d6b76':RAT[n%RAT.length]}" stroke-width="${g?.9:1.6}" ${g?'':'stroke-dasharray="4 2"'}/></g>`};
   const ring=(x,y,r,w,o='')=>`<circle cx="${at(x)}" cy="${at(y)}" r="${r}" fill="none" stroke="var(--hot)" stroke-width="${w}" ${o}/>`,net=tool==='pick'?netHoles():[];
   for(const P of panes){
     const W=f=>S.wires.filter(f).map(w=>{const o={on:sel.has(w.k),ghost:P.back&&w.kind==='jump'};return{k:w.k,sig:JSON.stringify(w)+o.on,html:()=>drawWire(w,o)}}),D=same('draft',draft&&(draft.kind==='jump')!==P.back?drawWire(draft,{on:true}):'');
     const bodies=S.parts.map(p=>{const o={back:P.back,flip,on:sel.has(p.k),dark:dark()};return{k:p.k,sig:JSON.stringify(p)+o.on+flip+o.dark+libAt,html:()=>partSVG(T(p),p,o)}});
     P.parts(P.back?[...W(w=>w.kind!=='jump'),D,...W(w=>w.kind==='jump'),...bodies]:[...bodies,...W(w=>w.kind==='jump'),D]);
     P.mark([same('m',laps.map(l=>`<rect x="${at(l.r[0])}" y="${at(l.r[1])}" width="${(l.r[2]-l.r[0])*U}" height="${(l.r[3]-l.r[1])*U}" fill="#ff2d16" fill-opacity=".6" stroke="#fff" stroke-width=".8"/>`).join('')+
-      (ui.rat&&found?found.links.map(([a,b])=>`<path d="M${at(a[0])} ${at(a[1])}L${at(b[0])} ${at(b[1])}" stroke="#fff" stroke-width="2.6" opacity=".8"/><path d="M${at(a[0])} ${at(a[1])}L${at(b[0])} ${at(b[1])}" stroke="#c21fb0" stroke-width="1.4" stroke-dasharray="4 2.5"/>`).join(''):'')+
+      (ui.rat&&found?found.links.map(rat).join(''):'')+
       spot.map(q=>ring(q[0],q[1],6.4,1.7)).join('')+net.map(q=>ring(q[0],q[1],5.6,1.8)).join('')+(pick&&tool==='pick'?ring(pick.x,pick.y,7,2.6):'')+(draft?ring(...draft.pts[0],6.4,2)+ring(...draft.pts.at(-1),6.4,2):'')+
       (marquee?`<rect x="${at(Math.min(marquee[0],marquee[2]))}" y="${at(Math.min(marquee[1],marquee[3]))}" width="${Math.abs(marquee[2]-marquee[0])*U}" height="${Math.abs(marquee[3]-marquee[1])*U}" fill="var(--hot)" fill-opacity=".14" stroke="var(--hot)" stroke-width="1.6" stroke-dasharray="5 3"/>`:''))]);
   }
@@ -404,7 +407,7 @@ async function autoRun(all){if(run)return;run=true;const inS=new Set(goal(S,T).m
   let r=null;try{r=await autoPlace(S,T,{fixed:stay,wires:all?[]:S.wires,tell:f=>{$('auBar').value=f}})}finally{run=false;$('auRest').disabled=$('auAll').disabled=false;$('auBar').hidden=true}
   if(before!==snap()||!$('dAuto').open)return;if(!r){$('auMsg').textContent='基板に入りきりません。「設定」で基板の大きさを確かめてください。';return}
   sel=new Set();net=null;spot=[];edit(()=>{S.parts=[...stay,...r.map(p=>({...p}))];if(all)S.wires=[]});$('dAuto').close();fit();sound.play('put');
-  warn=`${r.length}個を並べました。${laps.length?`重なりが${laps.length}か所あります。`:''}もう一度「おまかせ配置」を押すと、別の並べ方になります`;draw()}
+  warn=`${r.length}個を並べました。線の交差は${r.cross}か所です。${laps.length?`重なりが${laps.length}か所あります。`:''}もう一度「おまかせ配置」を押すと、別の並べ方になります`;draw()}
 $('auto').onclick=autoOpen;$('auRest').onclick=()=>autoRun(false);$('auAll').onclick=()=>autoRun(true);
 /* 一覧は1つだけ作り、開いている画面の左へ移す。出すか隠すかは画面ごとに覚える */
 const shelfTop={},SH={sch:'shSch',board:'shBoard',rep:'shRep'};let shelfFor='';
