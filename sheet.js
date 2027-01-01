@@ -19,7 +19,7 @@ export function createSheet(h){
 
   /* ---------- 見る場所 ---------- */
   function place(live){const w=el.clientWidth,H=el.clientHeight;if(!w)return;const n=h.under?.();if(n)ug.setAttribute('transform',`translate(${n.x*U},${n.y*U}) scale(${n.k*U})`);show(w/2-V.cx*V.s,H/2-V.cy*V.s,V.s/U,1,live)}
-  function extent(){const a=[...s().parts.map(p=>K.boxOf(T(p),p)),...s().wires.flatMap(w=>w.pts.map(q=>[...q,...q]))],n=h.under?.(),i=n&&inkBox();if(i)a.push([n.x+i[0]*n.k,n.y+i[1]*n.k,n.x+i[2]*n.k,n.y+i[3]*n.k]);return a.length?[Math.min(...a.map(b=>b[0]))-3,Math.min(...a.map(b=>b[1]))-4,Math.max(...a.map(b=>b[2]))+3,Math.max(...a.map(b=>b[3]))+3]:[0,0,48,30]}
+  function extent(){const a=[...s().parts.map(p=>K.boxOf(T(p),p)),...s().wires.flatMap(w=>w.pts.map(q=>[...q,...q]))],n=h.under?.(),i=n&&inkBox();if(i)a.push([n.x+i[0]*n.k,n.y+i[1]*n.k,n.x+i[2]*n.k,n.y+i[3]*n.k]);return a.length?[Math.min(...a.map(b=>b[0]))-3,Math.min(...a.map(b=>b[1]))-4,Math.max(...a.map(b=>b[2]))+7,Math.max(...a.map(b=>b[3]))+3]:[0,0,48,30]}
   /* ---------- 手書きの下書きを、下に薄く敷く ---------- */
   function inkBox(){let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const s of h.ink())for(const p of s){a=Math.min(a,p[0]);b=Math.min(b,p[1]);c=Math.max(c,p[0]);d=Math.max(d,p[1])}return a<=c?[a,b,c,d]:null}
   function under(){const n=h.under(),on=!!n;$('sUnder').setAttribute('aria-pressed',on);$('sAlign').hidden=!on;
@@ -42,7 +42,10 @@ export function createSheet(h){
       const x=d[0]?(d[0]>0?Math.max(q.x+.5,b[2]):Math.min(q.x-.5,b[0]))+d[0]*.3:q.x,y=d[1]?(d[1]>0?Math.max(q.y+.5,b[3]):Math.min(q.y-.5,b[1]))+d[1]*.3:q.y;return{d,x,y}})}
   const partPic=(p,on)=>`<g transform="scale(${K.M})">${partSVG(T(p),{...p,ref:'',x:-.5,y:-.5},{on})}</g>`;
   /* 記号と値。「セラミックコンデンサ 0.1 µF 50 V」は値だけにする */
-  function label(p){const t=T(p),b=K.boxOf(t,p),v=t.name.match(/^\S+\s+(.*[µΩ].*)$/)?.[1]||t.name,x=(b[0]+b[2])/2*U,y=Math.min(b[1],...pins(p).map(f=>f.y-.8))*U;return halo(x,y-15,p.ref,12,`fill="${has(p.k)?'var(--hot)':'#14202b'}" font-weight="700"`)+halo(x,y-5,v,8.5,'fill="#34434f"')}
+  /* 縦に置いた2本足の部品は、足から出る線と重ならないように、名前を右に出す */
+  function label(p){const t=T(p),b=K.boxOf(t,p),f=pins(p),c=`fill="${has(p.k)?'var(--hot)':'#14202b'}" font-weight="700"`,v=t.name.match(/^\S+\s+(.*[µΩ].*)$/)?.[1]||t.name,x=(b[0]+b[2])/2*U,y=Math.min(b[1],...f.map(f=>f.y-.8))*U;
+    if(f.length===2&&f[0].x===f[1].x&&!plug(t)){const X=Math.max(b[2],f[0].x+.8)*U+5,Y=(b[1]+b[3])/2*U;return halo(X,Y-2,p.ref,12,c+' style="text-anchor:start"')+halo(X,Y+8,v,8.5,'fill="#34434f" style="text-anchor:start"')}
+    return halo(x,y-15,p.ref,12,c)+halo(x,y-5,v,8.5,'fill="#34434f"')}
   function pinPic(p,net,mine){
     const t=T(p),o=outward(p);return pins(p).map((f,i)=>{const x=f.x*U,y=f.y*U,g=s().tags.find(g=>g.p===p.k&&g.i===i),{d,x:ox,y:oy}=o[i],own=t.show==='name'&&f.name&&f.name.length<3,n=own||g?.name===f.name?'':f.name,room=d[1]?19:80,fs=n?Math.max(5,Math.min(8,room/(n.length*(/[^\x00-\xff]/.test(n)?1:.62)))):0,an=d[0]?`style="text-anchor:${d[0]>0?'start':'end'}"`:'',hit=net&&net(p.k,i)===mine;
       let q=hit?`<circle cx="${x}" cy="${y}" r="11" fill="none" stroke="var(--hot)" stroke-width="3"/>`:'';
@@ -139,10 +142,11 @@ export function createSheet(h){
     else if(act.base&&sel?.w){h.S().sch=K.moveSeg(act.base,sel.w,act.seg,dx,dy);sel.q=K.nearest(wire(sel.w).pts,q).p.map(Math.round);later()}
     else if(tool==='multi'){box=[...act.q,...q];later()}
     else{V.cx=act.cx-(e.clientX-act.x)/V.s;V.cy=act.cy-(e.clientY-act.y)/V.s;zoomed=true;place(true)}});
-  const end=e=>{if(!ptr.delete(e.pointerId))return;if(pinch){if(!ptr.size)pinch=null;return}if(!act||act.id!==e.pointerId)return;
+  const end=e=>{let say='';if(!ptr.delete(e.pointerId))return;if(pinch){if(!ptr.size)pinch=null;return}if(!act||act.id!==e.pointerId)return;
     if(e.type==='pointercancel')drop();
     else{
-      if(act.grip){if(act.moved){const{e:n,k,to:c}=act.grip,w=wire(k);w[n?'b':'a']=c.p?{p:c.p,i:c.i}:c.w?{w:c.w}:null;sel={w:k,q:w.pts[0]};if(w.a?.p&&same(w.a,w.b))h.restore(act.before);else{K.mend(s());h.play(c.p||c.w?'join':'put')}h.commit(act.before)}}
+      if(act.grip){if(act.moved&&!act.grip.to?.p&&!act.grip.to?.w){h.restore(act.before);sel=act.was;say='足か線の上で離すと付け替わります。つながりは元のままです'}
+        else if(act.moved){const{e:n,k,to:c}=act.grip,w=wire(k);w[n?'b':'a']=c.p?{p:c.p,i:c.i}:c.w?{w:c.w}:null;sel={w:k,q:w.pts[0]};if(w.a?.p&&same(w.a,w.b))h.restore(act.before);else{K.mend(s());h.play(c.p||c.w?'join':'put')}h.commit(act.before)}}
       else if(todo&&!act.moved){const p=part(todo.near||todo.into);
         if(!p)todo=null;
         else if(todo.near){if(act.hit&&act.hit!==p.k){const k=act.hit;todo=null;pairUp(p.k,k);h.play('join');sel={p:p.k}}}
@@ -154,7 +158,7 @@ export function createSheet(h){
       else if(box){const[a,b,c,d]=box,x0=Math.min(a,c),x1=Math.max(a,c),y0=Math.min(b,d),y1=Math.max(b,d);setSel([...keys(),...s().parts.filter(p=>pins(p).every(f=>f.x>=x0&&f.x<=x1&&f.y>=y0&&f.y<=y1)).flatMap(p=>whole(p.k))])}
       else if((tool==='move'||tool==='multi')&&!act.moved)sel=null;
       act=draft=box=null;tip()}
-    h.draw()};
+    h.draw();if(say)$('sMsg').textContent=say};
   el.addEventListener('pointerup',end);el.addEventListener('pointercancel',end);
   el.addEventListener('wheel',e=>{e.preventDefault();const q=at(e),z=clamp(V.s*Math.exp(-e.deltaY/400),2.5,70),k=V.s/z;V.cx=q[0]+(V.cx-q[0])*k;V.cy=q[1]+(V.cy-q[1])*k;V.s=z;zoomed=true;place(true)},{passive:false});
   el.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});

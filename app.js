@@ -12,7 +12,7 @@ import {layer,raw as same,viewer} from './paint.js';
 import {calc,nice,FIELDS,J} from './calc.js';
 import {GUIDE,steps} from './guide.js';
 import {report,askPart,readPart,fixAsk} from './ai.js';
-const VERSION='6.2.0';                                              /* 更新したら sw.js の V も同じにする */
+const VERSION='6.2.1';                                              /* 更新したら sw.js の V も同じにする */
 const $=i=>document.getElementById(i),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 
 /* ---------- データ ---------- */

@@ -2,7 +2,7 @@
    アプリを更新したら V を上げる（app.js の VERSION も同じにする）。
    同じ github.io にある別のアプリは、更新のときに Cache を全部消すことがある。
    巻き込まれないように、Cache ではなく IndexedDB（kairo-files）に入れる。回路のデータ（kairo）とは別。 */
-const V='6.2.0';
+const V='6.2.1';
 const FILES=['index.html','app.css','app.js','parts.js','wires.js','store.js','ink.js','slide.js','sch.js','sheet.js','check.js','solder.js','ai.js','calc.js','paint.js','guide.js','glyphs.js','tex.js','syms.js','scene.js','figure.js','fig.js','sound.js','manifest.webmanifest','icons/icon-180.png','icons/icon-192.png','icons/icon-512.png'];
 const root=new URL('./',self.location).href;
 const db=()=>new Promise((ok,ng)=>{const r=indexedDB.open('kairo-files',1);r.onupgradeneeded=()=>r.result.createObjectStore('f');r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(r.error)});
