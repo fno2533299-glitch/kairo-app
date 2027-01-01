@@ -17,11 +17,13 @@ export function route(kind,a,b,first){
 export const length=w=>w.pts.slice(1).reduce((s,p,i)=>s+Math.hypot(p[0]-w.pts[i][0],p[1]-w.pts[i][1]),0)*PITCH;
 export function dist(w,p){let m=1e9;for(let i=1;i<w.pts.length;i++){const a=w.pts[i-1],b=w.pts[i],dx=b[0]-a[0],dy=b[1]-a[1],t=Math.min(1,Math.max(0,((p.x-a[0])*dx+(p.y-a[1])*dy)/(dx*dx+dy*dy||1)));m=Math.min(m,Math.hypot(a[0]+t*dx-p.x,a[1]+t*dy-p.y))}return m}
 
-export function drawWire(w,{on=false,ghost=false}={}){
+/* tint = つながりの色（裸の線のふちに付ける）、thru = 反対の面から透かして見せる */
+export function drawWire(w,{on=false,ghost=false,tint=null,thru=false}={}){
   const d='M'+w.pts.map(p=>at(p[0])+' '+at(p[1])).join('L'),bare=w.kind==='bare',c=bare?'#f3f6f8':WCOL[w.color]||WCOL.赤,ends=[w.pts[0],w.pts.at(-1)];
   const P=(col,wd,x='')=>`<path d="${d}" fill="none" stroke="${col}" stroke-width="${wd}" stroke-linecap="round" stroke-linejoin="round" ${x}/>`;
+  if(thru)return P(bare?tint||'#c9d2d9':c,bare?2.7:1.9,`opacity=".88"${bare?'':' stroke-dasharray="4 2.5"'}`);
   if(ghost)return P(c,1.8,'stroke-dasharray="4 3" opacity=".9"');
-  return(on?P('var(--hot)',9):'')+P(bare?'#2b3035':w.color==='黒'?'#c9ced3':'#0c0e10',bare?5.4:4.8)+P(c,bare?3.8:3.2)+ends.map(p=>`<circle cx="${at(p[0])}" cy="${at(p[1])}" r="${bare?3.6:3}" fill="#f3f6f8" stroke="#2b3035" stroke-width=".8"/>`).join('')}
+  return(on?P('var(--hot)',9):'')+P(bare?tint||'#2b3035':w.color==='黒'?'#c9ced3':'#0c0e10',bare?6:4.8)+P(c,bare?tint?2.4:3.8:3.2)+ends.map(p=>`<circle cx="${at(p[0])}" cy="${at(p[1])}" r="${bare?3.6:3}" fill="#f3f6f8" stroke="#2b3035" stroke-width=".8"/>`).join('')}
 
 /* つながりの組：穴 → 同じ組の穴の一覧 */
 export function nets(wires){

@@ -21,7 +21,7 @@ export function check(S,T,lim=LIM){
   const add=(kind,text,pins,on,at)=>list.push({kind,text,pins:key(pins),on,...(at?{at}:{})});
 
   for(const id of new Set([...sch.parts,...S.parts].filter(p=>T(p).todo).map(p=>p.t))){const p=[...sch.parts,...S.parts].find(p=>p.t===id);list.push({kind:'verify',text:`${p.ref}（${T(p).name} ${T(p).model}）の足の並びを、まだデータシートと見比べていません`,pins:[],on:'type',type:id})}
-  if(!sch.parts.length)return{list,links,bad:list.length,none:true};
+  if(!sch.parts.length)return{list,links,hue:new Map(),bad:list.length,none:true};
 
   /* 部品 */
   const lost=sch.parts.filter(p=>!T(p).out&&!onB.has(p.k)),alien=S.parts.filter(p=>!inS.has(p.k));
@@ -89,4 +89,6 @@ export function check(S,T,lim=LIM){
   for(const{q}of loose(sch))add('look','線の端が、どこにもつながっていません',[],'sch',q);
   for(const w of sch.wires){for(const f of all)if(!(w.a?.p===f.p.k&&w.a.i===f.i)&&!(w.b?.p===f.p.k&&w.b.i===f.i)&&over(w.pts,f.q))add('look',`${say(f.p,f.i)} の上を、つながっていない線が通っています`,[f],'sch')}
   const o=Object.keys(KIND);list.sort((a,b)=>o.indexOf(a.kind)-o.indexOf(b.kind));
-  return{list,links,bad:list.filter(i=>['short','extra','miss','part','verify'].includes(i.kind)).length}}
+  /* 線がどのつながりの物か（色分け用）。番号は links と同じ */
+  const hue=new Map();for(const w of S.wires){const m=mix.get(u.find(w.pts[0]+''));if(m?.size!==1)continue;const n=[...m.keys()][0];hue.set(w.k,n===most?-1:order.indexOf(n))}
+  return{list,links,hue,bad:list.filter(i=>['short','extra','miss','part','verify'].includes(i.kind)).length}}

@@ -63,7 +63,7 @@
     <button id="swap" title="表と裏の場所を入れ替える">入れ替え</button>
     <button id="withSch" class="tog" aria-pressed="false">回路図</button>
     <button id="fit">全体</button>
-    <button id="auto">おまかせ配置</button>
+    <button id="auto">おまかせ</button>
     <span class="gap"></span>
     <button data-set>設定</button>
   </div>
@@ -201,6 +201,7 @@
     <h3 class="wide">画面と音</h3>
     <label class="wide">表と裏の並べ方<select id="uLay"><option value="h0">左に表、右に裏</option><option value="h1">左に裏、右に表</option><option value="v0">上に表、下に裏</option><option value="v1">上に裏、下に表</option></select></label>
     <label class="wide ck"><input id="uMap" type="checkbox">拡大したとき、全体の小窓を出す</label>
+    <label class="wide ck"><input id="uThru" type="checkbox">表の図に、裏の配線を透かして出す</label>
     <label class="wide ck"><input id="uRat" type="checkbox">まだつないでいない所を、基板に点線で出す</label>
     <label class="wide ck"><input id="uTap" type="checkbox">2本指でトンと触れると戻す、3本指ならやり直す</label>
     <p class="wide" id="tapNote" hidden></p>
@@ -305,11 +306,13 @@
 </dialog>
 
 <dialog id="dAuto" class="slim" aria-labelledby="hAuto">
-  <div class="dh"><h2 id="hAuto">おまかせ配置</h2><button data-close>閉じる</button></div>
+  <div class="dh"><h2 id="hAuto">おまかせ</h2><button data-close>閉じる</button></div>
   <div class="db">
-    <p>回路図と同じ並びと向きを保ちながら、線の交差が減るように部品を並べます。実際の配線の通しやすさと熱は見ていません。たたき台として使い、自分で直してください。回路図の並びを整えておくと、基板も見やすくなります。</p>
+    <p>回路図と同じ並びを保ちながら部品を置き、電源とGNDをまっすぐ通して、縦と横の線で配線します。</p>
+    <p><b>電流の大きさ、熱、ノイズは見ていません。</b>たたき台として使い、はんだ付けの前に自分で見直してください。</p>
+    <label class="ck" id="lAuW"><input id="auW" type="checkbox">配線も引く</label>
     <p id="auNote"></p>
-    <div class="acts"><button id="auRest" class="go"></button><button id="auAll"></button></div>
+    <div class="acts"><button id="auRest" class="go"></button><button id="auWire"></button><button id="auAll"></button><button id="auRe"></button></div>
     <progress id="auBar" max="1" value="0" hidden></progress>
     <p id="auMsg" role="status"></p>
   </div>

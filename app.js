@@ -11,15 +11,16 @@ import {createFig} from './fig.js';
 import {layer,raw as same,viewer} from './paint.js';
 import {createMini} from './mini.js';
 import {arrange as autoPlace,goal} from './place.js';
+import {design,route as autoWire,lanes,powers} from './route.js';
 import {calc,nice,FIELDS,J} from './calc.js';
 import {GUIDE,steps} from './guide.js';
 import {report,askPart,readPart,fixAsk} from './ai.js';
-const VERSION='6.3.1';                                              /* 更新したら sw.js の V も同じにする */
+const VERSION='6.4.0';                                              /* 更新したら sw.js の V も同じにする */
 const $=i=>document.getElementById(i),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 
 /* ---------- データ ---------- */
 /* S = 戻す対象：{board, parts, wires, groups:{ブロックの番号: 名前}, sch:製作用回路図}。部品と線の g が同じ物は1つのブロック */
-let lib={},blocks={},docs={},doc=null,S=null,meta={cur:null,seen:[]},ui={dir:'h',swap:false,map:true,join:true,scrub:true,fix:'hold',width:'2.6',pc:0,mc:10,hist:'left',tap:true,snd:true,dbl:true,rat:true,near:10,gate:30,calc:FIELDS.map(f=>f[2]),pt:11,lw:.25,wide:85,shSch:true,shBoard:true,shRep:true,mini:true,split:.5};
+let lib={},blocks={},docs={},doc=null,S=null,meta={cur:null,seen:[]},ui={dir:'h',swap:false,map:true,join:true,scrub:true,fix:'hold',width:'2.6',pc:0,mc:10,hist:'left',tap:true,snd:true,dbl:true,rat:true,near:10,gate:30,calc:FIELDS.map(f=>f[2]),pt:11,lw:.25,wide:85,shSch:true,shBoard:true,shRep:true,mini:true,split:.5,autoW:true,thru:true};
 let tab='board',tool='move',view='both',flip=false,sel=new Set(),pick=null,zoomed=false,wk='bare',wc='赤',draft=null,marquee=null,laps=[],lapAt=-1,spot=[];
 const V={s:20,cx:12.5,cy:7.5},past=[],future=[],snap=()=>JSON.stringify(S);
 const sound=createSound(),keepUi=()=>{meta.ui=ui;touch('meta')};
@@ -64,7 +65,7 @@ function review(){const k=snap()+libAt+[ui.near,ui.gate];if(k!==foundFor){foundF
 
 /* ---------- 描画 ---------- */
 const panes=[...document.querySelectorAll('#panes .pane')].map(el=>({el,back:el.dataset.side==='back',w:el.querySelector('.w'),base:el.querySelector('.base'),parts:layer(el.querySelector('.parts')),mark:layer(el.querySelector('.mark')),show:viewer(el,el.querySelector('svg'),el.querySelector('.w'))}));
-const RAT=['#d0189a','#1672d4','#d86400','#12853c','#7a3fd0','#b02a2a','#008a94','#7d6400','#e8569f','#4450c8','#5f8f00','#a0522d'];
+const RAT=['#d0189a','#1672d4','#d86400','#12853c','#7a3fd0','#b02a2a','#008a94','#7d6400','#e8569f','#4450c8','#5f8f00','#a0522d'],RATD=['#ff55c8','#5cabff','#ff9a3c','#45d67c','#b591ff','#ff7272','#2fd3df','#dcc42c','#ffa3cd','#a0aaff','#aedd4e','#dea06f'];       /* つながりの色。RATD は黒い基板の上で使う */
 const at=v=>(v+.5)*U,dark=()=>B().kind==='akizuki-b',dir=P=>P.back&&flip?-1:1;
 let baseKey='';
 /* 基板そのものの絵。back = 裏の面、flip = 左右を裏返して見る（数字を読める向きに保つ） */
@@ -113,9 +114,9 @@ function draw(){
   const mineH=new Set(sp().flatMap(fpins).map(f=>f.x+','+f.y)),rat=([a,b,n])=>{const d=`M${at(a[0])} ${at(a[1])}L${at(b[0])} ${at(b[1])}`,g=n<0;return`<g opacity="${mineH.size&&!mineH.has(a+'')&&!mineH.has(b+'')?.16:1}"><path d="${d}" stroke="#fff" stroke-width="${g?1.5:2.6}" opacity=".85"/><path d="${d}" stroke="${g?'#5d6b76':RAT[n%RAT.length]}" stroke-width="${g?.9:1.6}" ${g?'':'stroke-dasharray="4 2"'}/></g>`};
   const ring=(x,y,r,w,o='')=>`<circle cx="${at(x)}" cy="${at(y)}" r="${r}" fill="none" stroke="var(--hot)" stroke-width="${w}" ${o}/>`,net=tool==='pick'?netHoles():[];
   for(const P of panes){
-    const W=f=>S.wires.filter(f).map(w=>{const o={on:sel.has(w.k),ghost:P.back&&w.kind==='jump'};return{k:w.k,sig:JSON.stringify(w)+o.on,html:()=>drawWire(w,o)}}),D=same('draft',draft&&(draft.kind==='jump')!==P.back?drawWire(draft,{on:true}):'');
+    const W=f=>S.wires.filter(f).map(w=>{const h=found?.hue?.get(w.k),o={on:sel.has(w.k),ghost:P.back&&w.kind==='jump',thru:!P.back&&w.kind!=='jump',tint:h===undefined?null:h<0?(dark()?'#b4c3cf':'#5d6b76'):(dark()?RATD:RAT)[h%RAT.length]};return{k:w.k,sig:JSON.stringify(w)+o.on+o.tint,html:()=>drawWire(w,o)}}),D=same('draft',draft&&(draft.kind==='jump')!==P.back?drawWire(draft,{on:true}):'');
     const bodies=S.parts.map(p=>{const o={back:P.back,flip,on:sel.has(p.k),dark:dark()};return{k:p.k,sig:JSON.stringify(p)+o.on+flip+o.dark+libAt,html:()=>partSVG(T(p),p,o)}});
-    P.parts(P.back?[...W(w=>w.kind!=='jump'),D,...W(w=>w.kind==='jump'),...bodies]:[...bodies,...W(w=>w.kind==='jump'),D]);
+    P.parts(P.back?[...W(w=>w.kind!=='jump'),D,...W(w=>w.kind==='jump'),...bodies]:[...bodies,...(ui.thru?W(w=>w.kind!=='jump'):[]),...W(w=>w.kind==='jump'),D]);
     P.mark([same('m',laps.map(l=>`<rect x="${at(l.r[0])}" y="${at(l.r[1])}" width="${(l.r[2]-l.r[0])*U}" height="${(l.r[3]-l.r[1])*U}" fill="#ff2d16" fill-opacity=".6" stroke="#fff" stroke-width=".8"/>`).join('')+
       (ui.rat&&found?found.links.map(rat).join(''):'')+
       spot.map(q=>ring(q[0],q[1],6.4,1.7)).join('')+net.map(q=>ring(q[0],q[1],5.6,1.8)).join('')+(pick&&tool==='pick'?ring(pick.x,pick.y,7,2.6):'')+(draft?ring(...draft.pts[0],6.4,2)+ring(...draft.pts.at(-1),6.4,2):'')+
@@ -397,18 +398,28 @@ function rests(){if(tab!=='sch'&&tab!=='board')return;const sc=tab==='sch',a=res
   $('from').hidden=!a.length;$('fromT').textContent=sc?'基板にあって、回路図にない部品':'回路図にあって、まだ置いていない部品';$('fromAll').textContent=`${a.length}個をまとめて置く`;
   $('fcards').innerHTML=a.map(p=>`<div class="card"><button class="put" data-f="${esc(p.k)}">${thumb(T(p))}<strong>${esc(p.ref)}</strong><span>${esc(T(p).name)}</span></button></div>`).join('')}
 $('fromAll').onclick=()=>{tab==='sch'?sheet.bring(rest()):bring(rest())};
-/* おまかせ配置。全部を並べ直すときは、場所が合わなくなる配線を外す */
-function autoOpen(){const g=goal(S,T),on=new Set(S.parts.map(p=>p.k)),left=g.filter(p=>!on.has(p.k)).length,had=g.length-left;$('auMsg').textContent='';$('auBar').hidden=true;
-  $('auNote').textContent=g.length?'':'回路図に部品がありません。先に「回路図」で部品を置いて、線を引いてください。';
-  $('auRest').hidden=!left;$('auRest').textContent=had?`まだ置いていない${left}個だけ並べる`:`${left}個を並べる`;$('auAll').hidden=!had;$('auAll').className=left?'':'go';$('auAll').textContent=`全部の部品を並べ直す${S.wires.length?`（配線${S.wires.length}本は消えます）`:''}`;
+/* おまかせ。全部を並べ直すときは、場所が合わなくなる配線を外す */
+function autoOpen(){const g=goal(S,T),on=new Set(S.parts.map(p=>p.k)),left=g.filter(p=>!on.has(p.k)).length,had=g.length-left,w=ui.autoW,n=S.wires.length;$('auMsg').textContent='';$('auBar').hidden=true;$('auW').checked=w;
+  $('auNote').textContent=g.length?'':'回路図に部品がありません。先に「回路図」で部品を置いて、線を引いてください。';const V=(i,v,t,go)=>{$(i).hidden=!v;$(i).textContent=t;$(i).className=go?'go':''};
+  V('auRest',left,(had?`まだ置いていない${left}個だけ並べ`:`${left}個を並べ`)+(w?'て、配線する':'る'),true);const miss=review().list.some(i=>i.kind==='miss');V('auAll',had,`全部の部品を並べ直${w?'して、配線する':'す'}${n?`（今の配線${n}本は消えます）`:''}`,!left&&!(w&&miss));
+  V('auWire',w&&had&&!left&&miss,n?'置き場所と今の配線はそのままで、残りを配線する':'置き場所はそのままで、配線する',true);V('auRe',w&&had&&!left&&n,`置き場所はそのままで、配線を全部引き直す（今の${n}本は消えます）`);
   if(!$('dAuto').open)$('dAuto').showModal()}
+$('auW').onchange=e=>{ui.autoW=e.target.checked;keepUi();autoOpen()};
 let run=false;
-async function autoRun(all){if(run)return;run=true;const inS=new Set(goal(S,T).map(p=>p.k)),stay=all?S.parts.filter(p=>!inS.has(p.k)):S.parts,before=snap();$('auRest').disabled=$('auAll').disabled=true;$('auBar').hidden=false;$('auBar').value=0;$('auMsg').textContent='並べています';
-  let r=null;try{r=await autoPlace(S,T,{fixed:stay,wires:all?[]:S.wires,tell:f=>{$('auBar').value=f}})}finally{run=false;$('auRest').disabled=$('auAll').disabled=false;$('auBar').hidden=true}
+/* move: 'rest' 残りの部品だけ、'all' 全部、null 動かさない。wipe = 今の配線を外す */
+async function autoRun(move,wipe){if(run)return;run=true;const inS=new Set(goal(S,T).map(p=>p.k)),stay=move==='all'?S.parts.filter(p=>!inS.has(p.k)):S.parts,keep=wipe?[]:S.wires,before=snap(),B=['auRest','auAll','auWire','auRe','auW'];for(const i of B)$(i).disabled=true;$('auBar').hidden=!move;$('auBar').value=0;$('auMsg').textContent=move?'考えています（10秒ほど）':'配線しています';
+  const tell=f=>{$('auBar').value=f},judge=s=>check(s,T,{near:ui.near,gate:ui.gate}).list.filter(i=>i.kind==='near').length,base={...S,wires:keep};let r=null;await new Promise(r=>setTimeout(r,30));
+  try{if(!move){const q=lanes(base,T,S.parts,keep).map(rails=>autoWire(base,T,{rails})).sort((a,b)=>a.score-b.score)[0];r={parts:[],wires:q.wires}}
+    else if(ui.autoW)r=await design(S,T,autoPlace,{fixed:stay,wires:keep,ms:9000,judge,tell});
+    else{const a=await autoPlace(S,T,{fixed:stay,wires:keep,plans:lanes(S,T,stay,keep),tell});r=a&&{parts:[...a],wires:[]}}}
+  finally{run=false;for(const i of B)$(i).disabled=false;$('auBar').hidden=true}
   if(before!==snap()||!$('dAuto').open)return;if(!r){$('auMsg').textContent='基板に入りきりません。「設定」で基板の大きさを確かめてください。';return}
-  sel=new Set();net=null;spot=[];edit(()=>{S.parts=[...stay,...r.map(p=>({...p}))];if(all)S.wires=[]});$('dAuto').close();fit();sound.play('put');
-  warn=`${r.length}個を並べました。線の交差は${r.cross}か所です。${laps.length?`重なりが${laps.length}か所あります。`:''}もう一度「おまかせ配置」を押すと、別の並べ方になります`;draw()}
-$('auto').onclick=autoOpen;$('auRest').onclick=()=>autoRun(false);$('auAll').onclick=()=>autoRun(true);
+  /* 被覆線の色：GNDは黒、電源は赤、ほかは順番に */
+  const P=powers(S,T),C=['青','黄','緑','白'],c=new Map();const col=n=>{if(n===P.gnd)return'黒';if(P.plus.includes(n))return'赤';if(!c.has(n))c.set(n,C[c.size%4]);return c.get(n)};
+  sel=new Set();net=null;spot=[];edit(()=>{S.parts=[...stay,...r.parts.map(p=>({...p}))];S.wires=[...keep,...r.wires.map(w=>({k:store.uid(),kind:w.kind,pts:w.pts,...(w.kind==='bare'?{}:{color:col(w.net)})}))]});$('dAuto').close();if(move)fit();sound.play('put');
+  const ins=r.wires.filter(w=>w.kind==='ins').length,z=review().list.filter(i=>['short','extra','miss'].includes(i.kind)).length;
+  warn=[r.parts.length&&`${r.parts.length}個を並べました。`,r.wires.length&&`${r.wires.length}本を配線しました（被覆線${ins}本）。`,!r.parts.length&&!r.wires.length&&'引く線はありませんでした。',laps.length&&`重なりが${laps.length}か所あります。`,z&&`「確認」に直す所が${z}件あります。`,move&&'もう一度押すと、別の案になります'].filter(Boolean).join('');draw()}
+$('auto').onclick=autoOpen;$('auRest').onclick=()=>autoRun('rest',false);$('auAll').onclick=()=>autoRun('all',true);$('auWire').onclick=()=>autoRun(null,false);$('auRe').onclick=()=>autoRun(null,true);
 /* 一覧は1つだけ作り、開いている画面の左へ移す。出すか隠すかは画面ごとに覚える */
 const shelfTop={},SH={sch:'shSch',board:'shBoard',rep:'shRep'};let shelfFor='';
 function shelf(){const k=SH[tab],el=$('shelf');el.hidden=!k||!ui[k];for(const b of document.querySelectorAll('.shb'))b.setAttribute('aria-pressed',!!ui[k]);if(!k||!ui[k])return;
@@ -512,11 +523,12 @@ $('cDel').onclick=()=>ask(`回路「${doc.name}」を削除しますか？ 元�
   show(Object.values(docs).sort((x,y)=>y.time-x.time)[0]||fresh('新しい回路',b));circuits()});
 
 /* 設定：画面と手書き */
-function uiFields(){$('uLay').value=ui.dir+(ui.swap?1:0);$('uMap').checked=ui.map;$('uRat').checked=ui.rat;$('uJoin').checked=ui.join;$('uScrub').checked=ui.scrub;$('uDbl').checked=ui.dbl;$('uTap').checked=ui.tap;$('uNear').value=ui.near;$('uGate').value=ui.gate;$('uSnd').checked=ui.snd;$('uHist').value=ui.hist}
+function uiFields(){$('uLay').value=ui.dir+(ui.swap?1:0);$('uMap').checked=ui.map;$('uRat').checked=ui.rat;$('uThru').checked=ui.thru;$('uJoin').checked=ui.join;$('uScrub').checked=ui.scrub;$('uDbl').checked=ui.dbl;$('uTap').checked=ui.tap;$('uNear').value=ui.near;$('uGate').value=ui.gate;$('uSnd').checked=ui.snd;$('uHist').value=ui.hist}
 $('uLay').onchange=e=>{ui.dir=e.target.value[0];ui.swap=e.target.value[1]==='1';arrange(true)};
 $('uMap').onchange=e=>{ui.map=e.target.checked;arrange(true)};
 $('uFinger').checked=true;$('uFinger').onchange=e=>pen.setFinger(e.target.checked);
 for(const[i,k]of[['uJoin','join'],['uScrub','scrub'],['uDbl','dbl']])$(i).onchange=e=>{ui[k]=e.target.checked;pen.set(k,ui[k]);keepUi()};
+$('uThru').onchange=e=>{ui.thru=e.target.checked;keepUi();draw()};
 $('uRat').onchange=e=>{ui.rat=e.target.checked;keepUi();draw()};
 for(const[i,k,a,b,d]of[['uNear','near',2,200,10],['uGate','gate',5,300,30]])$(i).onchange=e=>{const v=e.target.value.trim();ui[k]=v===''||!Number.isFinite(+v)?d:clamp(Math.round(+v),a,b);e.target.value=ui[k];keepUi();draw()};
 $('uTap').onchange=e=>{ui.tap=e.target.checked;keepUi()};
